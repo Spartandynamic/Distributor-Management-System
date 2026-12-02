@@ -330,6 +330,60 @@ public class UserService {
      * so an existing profile is linked rather than duplicated.
      */
     @Transactional
+    /**
+     * DMS la Distributor profile irukku, aana login (User) illaadha DPs ku login create pannum.
+     * Username = DP mobile number (10 digit), password = random; Admin indha list ah DPs ku anuppanum.
+     * Password ah server la save pannadhu hash mattum — indha response la mattum orey thadava varum.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public ApiResponse<List<java.util.Map<String, String>>> createMissingDistributorLogins() {
+
+        securityUtils.assertAdmin();
+
+        Role role = roleRepository.findByRoleName(com.spartan.dms.security.SecurityUtils.ROLE_DISTRIBUTOR)
+                .orElseThrow(() -> new com.spartan.dms.exception.ResourceNotFoundException("DISTRIBUTOR role not found"));
+
+        List<java.util.Map<String, String>> out = new java.util.ArrayList<>();
+        for (com.spartan.dms.entity.Distributor d : distributorRepository.findAll()) {
+            if (!Boolean.TRUE.equals(d.getActive())) continue;
+            if (!userRepository.findByDistributorId(d.getId()).isEmpty()) continue;   // already has a login
+
+            String digits = d.getMobileNumber() == null ? "" : d.getMobileNumber().replaceAll("\\D", "");
+            if (digits.length() > 10) digits = digits.substring(digits.length() - 10);
+            java.util.Map<String, String> row = new java.util.LinkedHashMap<>();
+            row.put("distributor", d.getDistributorName());
+            if (digits.length() != 10) {
+                row.put("status", "Skipped: DP mobile number is not 10 digits");
+                out.add(row);
+                continue;
+            }
+            if (userRepository.existsByUsername(digits) || userRepository.existsByMobileNumber(digits)) {
+                row.put("username", digits);
+                row.put("status", "Skipped: a login with this mobile already exists (link it to the DP in User Management)");
+                out.add(row);
+                continue;
+            }
+            String pw = com.spartan.dms.util.PasswordGenerator.generatePassword(10);
+            User u = new User();
+            u.setFullName(d.getContactPerson() != null && !d.getContactPerson().isBlank() ? d.getContactPerson() : d.getDistributorName());
+            u.setUsername(digits);
+            u.setMobileNumber(digits);
+            u.setPassword(passwordEncoder.encode(pw));
+            u.setRole(role);
+            u.setDistributor(d);
+            u.setActive(true);
+            u.setApprovalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED);
+            userRepository.save(u);
+            auditLogService.log("CREATE", "USER", u.getId(), "DP login created for " + d.getDistributorName());
+            row.put("username", digits);
+            row.put("password", pw);
+            row.put("status", "Created");
+            out.add(row);
+        }
+        return ApiResponse.<List<java.util.Map<String, String>>>builder()
+                .success(true).message("Done").data(out).build();
+    }
+
     public ApiResponse<List<String>> repairMissingProfiles() {
 
         securityUtils.assertAdmin();

@@ -882,6 +882,65 @@ function renderApprovals(){
 // role but have no distributor / super stockist row, so they never appear
 // on the assignment pages. This backfills them all in one pass; it is
 // idempotent, so pressing it twice is harmless.
+// DMS DPs without a login -> create (username = DP mobile, random password).
+// Passwords are shown ONCE here; Admin copies / downloads and sends them to the DPs.
+document.getElementById("createDpLoginsBtn")?.addEventListener("click", () => {
+    showConfirm("Create DP logins",
+        "This creates a DMS login for every active Distributor that has none. Username = the DP's mobile number, with a new random password. The passwords are shown only once on the next screen, so copy or download them and send each DP their own. Continue?",
+        async () => {
+            showSpinner();
+            let rows = [];
+            try{
+                rows = unwrap(await apiRequest(ENDPOINTS.users + "/create-distributor-logins", { method: "POST" }), []);
+            }catch(err){
+                hideSpinner();
+                showApiError(err, "Could not create DP logins");
+                return;
+            }
+            hideSpinner();
+            const created = rows.filter(r => r.status === "Created");
+            if (!rows.length){ showToast("Nothing to do", "Every distributor already has a login.", "success"); return; }
+            const text = created.map(r => `${r.distributor}\nDMS: https://dms.spartandynamic.com (Distributor tab)\nUsername: ${r.username}\nPassword: ${r.password}`).join("\n\n");
+            const csv = "Distributor,Username,Password,Status\n" + rows.map(r => [r.distributor, r.username || "", r.password || "", r.status].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
+            const html = `
+                <div class="modal fade" id="dpLoginsModal" tabindex="-1"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+                    <div class="modal-header"><h5 class="modal-title">DP logins — ${created.length} created</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body">
+                        <div class="alert alert-warning small py-2">Passwords are shown only now. Copy or download them before closing, and send each DP only their own login.</div>
+                        <table class="table table-sm"><thead><tr><th>Distributor</th><th>Username</th><th>Password</th><th>Status</th></tr></thead><tbody>
+                        ${rows.map(r => `<tr><td>${escapeHtml(r.distributor)}</td><td>${escapeHtml(r.username || "—")}</td><td><code>${escapeHtml(r.password || "")}</code></td><td class="small">${escapeHtml(r.status)}</td></tr>`).join("")}
+                        </tbody></table>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" id="dpLoginsCopy"><i class="fa-regular fa-copy me-1"></i>Copy all</button>
+                        <button class="btn btn-outline-primary" id="dpLoginsCsv"><i class="fa-solid fa-download me-1"></i>Download CSV</button>
+                        <button class="btn btn-primary" data-bs-dismiss="modal">Done</button>
+                    </div>
+                </div></div></div>`;
+            document.getElementById("dynamicModalHost")?.remove();
+            const host = document.createElement("div");
+            host.id = "dynamicModalHost";
+            host.innerHTML = html;
+            document.body.appendChild(host);
+            const el = document.getElementById("dpLoginsModal");
+            const modal = new bootstrap.Modal(el, { backdrop: "static" });
+            document.getElementById("dpLoginsCopy").addEventListener("click", async () => {
+                try{ await navigator.clipboard.writeText(text); showToast("Copied", "All new logins copied.", "success"); }
+                catch(e){ showToast("Copy failed", "Use Download CSV instead.", "error"); }
+            });
+            document.getElementById("dpLoginsCsv").addEventListener("click", () => {
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+                a.download = "dp-logins.csv";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+            });
+            el.addEventListener("hidden.bs.modal", () => host.remove());
+            modal.show();
+            try{ await loadAndRenderCrud("users"); }catch(e){}
+        });
+});
+
 document.getElementById("repairProfilesBtn")?.addEventListener("click", () => {
     showConfirm("Repair account profiles",
         "This finds accounts that have a Distributor or Super Stockist role but no matching profile, and creates the missing profile so they can be assigned. Existing profiles are left untouched. Continue?",
