@@ -11,6 +11,9 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
 
     List<Shop> findByDistributorId(Long distributorId);
 
+    // Portal order -> DMS shop match (mobile number unique).
+    java.util.Optional<Shop> findFirstByMobileNumber(String mobileNumber);
+
     boolean existsByMobileNumber(String mobileNumber);
 
     boolean existsByEmail(String email);

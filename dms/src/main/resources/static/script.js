@@ -68,6 +68,7 @@ const ENDPOINTS = {
     notifications: API_BASE + "/notifications",
     notificationsUnreadCount: API_BASE + "/notifications/unread-count",
     distributorAssignments: API_BASE + "/distributor-assignments",
+    portalOrders: API_BASE + "/portal-orders",
     shops:         API_BASE + "/shops",
     invoices:      API_BASE + "/invoices",
     payments:      API_BASE + "/payments",
@@ -552,6 +553,7 @@ function enterApp(){
         applyDisplayPreferences(user.themePreference || "light", user.fontSizePreference || "medium");
     }
     loadAllModules();
+    if (typeof refreshSoOrdersBadge === "function") setTimeout(refreshSoOrdersBadge, 800);
     // Dashboard's APIs are entirely ADMIN-only on the backend
     // (DashboardController has a class-level @PreAuthorize("hasRole('ADMIN')")),
     // but the Dashboard nav link itself isn't marked data-role-only, so a
@@ -673,6 +675,7 @@ function showSection(name){
         "ss-notifications": () => loadAndRenderNotifications("ss"),
         "dist-stock-requests": loadAndRenderDistReq,
         "dist-assignments": loadAndRenderDistAssignments,
+        "so-orders": loadAndRenderSoOrders,
         "dist-notifications": () => loadAndRenderNotifications("dist"),
     };
     window.__DMS_REFRESHERS__ = refreshers;
@@ -2252,6 +2255,268 @@ function openAssignmentRespondModal(id, status){
     modalEl.addEventListener("hidden.bs.modal", () => host.remove());
     modal.show();
 }
+
+/* ==================== SO ORDERS (staff portal -> DMS) ====================
+   SO staff portal la edukkura order DP ku inga varum. DP accept / reject /
+   bill / deliver pannuvaaru; status staff portal la thaanaa update aagum.
+   Admin ellaa DP orders-um paakalaam. */
+let SO_ORDERS_CACHE = [];
+const SO_STATUS_BADGE = {
+    PENDING:"bg-warning text-dark", ACCEPTED:"bg-info text-dark", BILLED:"bg-primary",
+    DELIVERED:"bg-success", REJECTED:"bg-danger", CANCELLED:"bg-secondary"
+};
+
+async function loadAndRenderSoOrders(){
+    showSpinner();
+    try{
+        const res = await apiRequest(ENDPOINTS.portalOrders);
+        SO_ORDERS_CACHE = unwrap(res, []);
+        renderSoOrders();
+        updateSoOrdersBadge();
+    }catch(err){
+        document.getElementById("soOrdersTableBody").innerHTML = `<tr><td colspan="10" class="text-center text-muted py-4">Could not load SO orders.</td></tr>`;
+        showApiError(err, "Could not load SO orders");
+    }finally{
+        hideSpinner();
+    }
+}
+
+function updateSoOrdersBadge(){
+    const badge = document.getElementById("soOrdersPendingBadge");
+    if (!badge) return;
+    const n = SO_ORDERS_CACHE.filter(o => o.status === "PENDING").length;
+    badge.textContent = n;
+    badge.classList.toggle("d-none", n === 0);
+}
+
+async function refreshSoOrdersBadge(){
+    const u = getCurrentUser();
+    const role = String((u && u.role) || "").toUpperCase();
+    if (!getToken() || !(role.includes("DISTRIBUTOR") || role.includes("ADMIN"))) return;
+    try{
+        SO_ORDERS_CACHE = unwrap(await apiRequest(ENDPOINTS.portalOrders), []);
+        updateSoOrdersBadge();
+    }catch(e){ /* badge is optional */ }
+}
+
+function renderSoOrders(){
+    const filter = document.getElementById("soOrdersStatusFilter").value;
+    const term = (document.getElementById("soOrdersSearch").value || "").toLowerCase().trim();
+    const isAdmin = isAdminRoleName((getCurrentUser() || {}).role);
+    document.querySelectorAll(".so-orders-dp-col").forEach(el => el.classList.toggle("d-none", !isAdmin));
+
+    const rows = SO_ORDERS_CACHE.filter(o => {
+        if (filter === "ACTIVE" && !(o.status === "PENDING" || o.status === "ACCEPTED")) return false;
+        if (filter !== "ACTIVE" && filter !== "ALL" && o.status !== filter) return false;
+        if (!term) return true;
+        return [o.shopName, o.soName, o.soCode, o.portalOrderId, o.invoiceNumber, o.distributorName]
+            .some(v => String(v || "").toLowerCase().includes(term));
+    });
+
+    document.getElementById("soOrdersTableBody").innerHTML = rows.map(o => {
+        let action = `<button class="btn btn-sm btn-outline-secondary me-1" data-so-view="${o.id}">View</button>`;
+        if (o.status === "PENDING"){
+            action += `<button class="btn btn-sm btn-success me-1" data-so-accept="${o.id}">Accept</button>`;
+        }
+        if (o.status === "PENDING" || o.status === "ACCEPTED"){
+            action += `<button class="btn btn-sm btn-primary me-1" data-so-bill="${o.id}">Bill</button>
+                       <button class="btn btn-sm btn-outline-danger" data-so-reject="${o.id}">Reject</button>`;
+        }
+        if (o.status === "BILLED"){
+            action += `<button class="btn btn-sm btn-success" data-so-deliver="${o.id}">Delivered</button>`;
+        }
+        const itemCount = (o.items || []).length;
+        return `<tr>
+            <td>${formatDate(o.orderDate)}</td>
+            <td class="small">${escapeHtml(o.portalOrderId)}${o.invoiceNumber ? `<div class="text-muted">Bill: ${escapeHtml(o.invoiceNumber)}</div>` : ""}</td>
+            <td class="fw-600">${escapeHtml(o.shopName)}<div class="small text-muted">${escapeHtml(o.shopMobile || "")}</div></td>
+            <td>${escapeHtml(o.soName || "—")}<div class="small text-muted">${escapeHtml(o.soCode || "")}</div></td>
+            <td class="so-orders-dp-col ${isAdmin ? "" : "d-none"}">${escapeHtml(o.distributorName || "—")}</td>
+            <td>${itemCount}</td>
+            <td class="text-end">${formatCurrency(o.orderTotal)}</td>
+            <td class="text-end">${o.billedAmount != null ? formatCurrency(o.billedAmount) : "—"}</td>
+            <td><span class="badge ${SO_STATUS_BADGE[o.status] || "bg-secondary"}">${escapeHtml(o.status)}</span>
+                ${o.dpNote ? `<div class="small text-muted">${escapeHtml(o.dpNote)}</div>` : ""}</td>
+            <td class="text-end text-nowrap">${action}</td>
+        </tr>`;
+    }).join("") || `<tr><td colspan="10" class="text-center text-muted py-4">No SO orders here.</td></tr>`;
+
+    const body = document.getElementById("soOrdersTableBody");
+    body.querySelectorAll("[data-so-view]").forEach(b => b.addEventListener("click", () => openSoOrderView(Number(b.dataset.soView))));
+    body.querySelectorAll("[data-so-accept]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soAccept), "accept")));
+    body.querySelectorAll("[data-so-deliver]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soDeliver), "deliver")));
+    body.querySelectorAll("[data-so-reject]").forEach(b => b.addEventListener("click", () => openSoOrderReject(Number(b.dataset.soReject))));
+    body.querySelectorAll("[data-so-bill]").forEach(b => b.addEventListener("click", () => openSoOrderBill(Number(b.dataset.soBill))));
+}
+
+function soOrderById(id){ return SO_ORDERS_CACHE.find(o => o.id === id); }
+
+function soMountModal(id, html){
+    document.getElementById("dynamicModalHost")?.remove();
+    const host = document.createElement("div");
+    host.id = "dynamicModalHost";
+    host.innerHTML = html;
+    document.body.appendChild(host);
+    const el = document.getElementById(id);
+    const modal = new bootstrap.Modal(el);
+    el.addEventListener("hidden.bs.modal", () => host.remove());
+    modal.show();
+    return modal;
+}
+
+async function soOrderSimpleAction(id, action){
+    showSpinner();
+    try{
+        const res = await apiRequest(ENDPOINTS.portalOrders + "/" + id + "/" + action, { method:"POST", body:{} });
+        showToast(action === "accept" ? "Order accepted" : "Marked delivered", (res && res.message) || "The SO will see this in the staff portal.", "success");
+        await loadAndRenderSoOrders();
+    }catch(err){
+        showApiError(err, "Could not update the order");
+    }finally{
+        hideSpinner();
+    }
+}
+
+function openSoOrderView(id){
+    const o = soOrderById(id);
+    if (!o) return;
+    const items = (o.items || []).map(it => `<tr>
+        <td>${escapeHtml(it.productName)}${it.productId ? "" : ` <span class="badge bg-warning text-dark">not linked</span>`}</td>
+        <td class="text-end">${it.quantity}</td>
+        <td class="text-end">${it.unitPrice != null ? formatCurrency(it.unitPrice) : "—"}</td>
+        <td class="text-end">${it.billedQuantity != null ? it.billedQuantity : "—"}</td></tr>`).join("");
+    soMountModal("soOrderViewModal", `
+        <div class="modal fade" id="soOrderViewModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">SO Order ${escapeHtml(o.portalOrderId)}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3 small">
+                    <div class="col-md-6"><b>Shop:</b> ${escapeHtml(o.shopName)}<br>${escapeHtml(o.shopOwner || "")} ${escapeHtml(o.shopMobile || "")}<br>${escapeHtml(o.shopAddress || "")}</div>
+                    <div class="col-md-6"><b>SO:</b> ${escapeHtml(o.soName || "—")} ${escapeHtml(o.soCode || "")} ${escapeHtml(o.soMobile || "")}<br>
+                        <b>Status:</b> <span class="badge ${SO_STATUS_BADGE[o.status] || "bg-secondary"}">${escapeHtml(o.status)}</span><br>
+                        ${o.invoiceNumber ? `<b>Bill:</b> ${escapeHtml(o.invoiceNumber)} &middot; ${formatCurrency(o.billedAmount)} &middot; ${escapeHtml(o.paymentStatus || "")}` : ""}</div>
+                    ${o.remarks ? `<div class="col-12"><b>SO remarks:</b> ${escapeHtml(o.remarks)}</div>` : ""}
+                    ${o.dpNote ? `<div class="col-12"><b>DP note:</b> ${escapeHtml(o.dpNote)}</div>` : ""}
+                </div>
+                <table class="table table-sm"><thead><tr><th>Product</th><th class="text-end">Ordered</th><th class="text-end">SO rate</th><th class="text-end">Billed</th></tr></thead><tbody>${items}</tbody></table>
+                <div class="text-end fw-600">Order amount: ${formatCurrency(o.orderTotal)}</div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button></div>
+        </div></div></div>`);
+}
+
+function openSoOrderReject(id){
+    const o = soOrderById(id);
+    if (!o) return;
+    const modal = soMountModal("soOrderRejectModal", `
+        <div class="modal fade" id="soOrderRejectModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Reject order — ${escapeHtml(o.shopName)}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label">Reason (the SO will see this)</label>
+                <textarea class="form-control" id="soRejectReason" rows="3" placeholder="e.g. Stock not available, shop has old balance"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-danger" id="soRejectConfirm">Reject order</button>
+            </div>
+        </div></div></div>`);
+    document.getElementById("soRejectConfirm").addEventListener("click", async () => {
+        const reason = document.getElementById("soRejectReason").value.trim();
+        if (!reason){ showToast("Reason needed", "Please type why you are rejecting.", "error"); return; }
+        showSpinner();
+        try{
+            await apiRequest(ENDPOINTS.portalOrders + "/" + id + "/reject", { method:"POST", body:{ reason } });
+            modal.hide();
+            showToast("Order rejected", "The SO will see the reason in the staff portal.", "success");
+            loadAndRenderSoOrders();
+        }catch(err){
+            showApiError(err, "Could not reject");
+        }finally{
+            hideSpinner();
+        }
+    });
+}
+
+async function openSoOrderBill(id){
+    const o = soOrderById(id);
+    if (!o) return;
+    showSpinner();
+    let products = [], shops = [];
+    try{
+        const [pr, sr] = await Promise.all([apiRequest(ENDPOINTS.products), apiRequest(ENDPOINTS.shops)]);
+        products = unwrap(pr, []).filter(p => p.active !== false);
+        shops = unwrap(sr, []).filter(s => !o.distributorId || !s.distributorId || s.distributorId === o.distributorId);
+    }catch(err){
+        hideSpinner();
+        showApiError(err, "Could not load products / shops");
+        return;
+    }
+    hideSpinner();
+
+    const productOptions = (selected) => `<option value="">-- select DMS product --</option>` + products.map(p =>
+        `<option value="${p.id}" ${p.id === selected ? "selected" : ""}>${escapeHtml(p.productName)}${p.productCode ? " (" + escapeHtml(p.productCode) + ")" : ""}</option>`).join("");
+    const lines = (o.items || []).map(it => `<tr data-item-id="${it.id}">
+        <td>${escapeHtml(it.productName)}<div class="mt-1"><select class="form-select form-select-sm so-bill-product">${productOptions(it.productId)}</select></div></td>
+        <td class="text-end align-middle">${it.quantity}</td>
+        <td class="text-end align-middle" style="width:110px"><input type="number" min="0" class="form-control form-control-sm text-end so-bill-qty" value="${it.quantity}"></td>
+    </tr>`).join("");
+    const shopOptions = `<option value="">${o.shopId ? "Linked DMS shop" : "Auto: match / create by shop mobile " + escapeHtml(o.shopMobile || "(none)")}</option>` +
+        shops.map(s => `<option value="${s.id}" ${s.id === o.shopId ? "selected" : ""}>${escapeHtml(s.shopName)} — ${escapeHtml(s.mobileNumber || "")}</option>`).join("");
+
+    const modal = soMountModal("soOrderBillModal", `
+        <div class="modal fade" id="soOrderBillModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Bill SO order — ${escapeHtml(o.shopName)}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label">Bill to shop</label>
+                    <select class="form-select" id="soBillShop">${shopOptions}</select>
+                    <div class="form-text">Shop isn't in DMS yet? Leave "Auto" — it is created from the SO's shop details (needs a valid mobile).</div>
+                </div>
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Product</th><th class="text-end">Ordered</th><th class="text-end">Bill qty</th></tr></thead>
+                    <tbody id="soBillLines">${lines}</tbody>
+                </table>
+                <div class="form-text mb-2">Reduce Bill qty if stock is short; 0 = not billed. Price and GST come from DMS, same as a normal bill.</div>
+                <label class="form-label">Note (optional, SO will see it)</label>
+                <input type="text" class="form-control" id="soBillNote">
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button class="btn btn-primary" id="soBillConfirm">Create bill</button>
+            </div>
+        </div></div></div>`);
+
+    document.getElementById("soBillConfirm").addEventListener("click", async () => {
+        const rowsEls = [...document.querySelectorAll("#soBillLines tr[data-item-id]")];
+        const billLines = rowsEls.map(tr => ({
+            itemId: Number(tr.dataset.itemId),
+            productId: tr.querySelector(".so-bill-product").value ? Number(tr.querySelector(".so-bill-product").value) : null,
+            quantity: Math.max(0, parseInt(tr.querySelector(".so-bill-qty").value || "0", 10) || 0),
+        }));
+        const missing = billLines.find(l => l.quantity > 0 && !l.productId);
+        if (missing){ showToast("Select product", "Pick the DMS product for every line you are billing.", "error"); return; }
+        if (!billLines.some(l => l.quantity > 0)){ showToast("Nothing to bill", "All quantities are 0. Reject the order instead.", "error"); return; }
+        const shopVal = document.getElementById("soBillShop").value;
+        showSpinner();
+        try{
+            const res = await apiRequest(ENDPOINTS.portalOrders + "/" + id + "/bill", { method:"POST", body:{
+                shopId: shopVal ? Number(shopVal) : null,
+                note: document.getElementById("soBillNote").value.trim() || null,
+                lines: billLines,
+            }});
+            modal.hide();
+            showToast("Bill created", (res && res.message) || "Bill saved. The SO will see it in the staff portal.", "success");
+            loadAndRenderSoOrders();
+        }catch(err){
+            showApiError(err, "Could not create the bill");
+        }finally{
+            hideSpinner();
+        }
+    });
+}
+
+document.getElementById("soOrdersStatusFilter")?.addEventListener("change", renderSoOrders);
+document.getElementById("soOrdersSearch")?.addEventListener("input", renderSoOrders);
+document.getElementById("soOrdersRefreshBtn")?.addEventListener("click", loadAndRenderSoOrders);
 
 /* ==================== AUDIT LOG ====================
    Admin-only view of AuditLogController's GET /api/v1/audit-logs. */
