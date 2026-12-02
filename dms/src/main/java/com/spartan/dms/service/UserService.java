@@ -329,13 +329,12 @@ public class UserService {
      * skipped, and the helpers match on mobile number before creating,
      * so an existing profile is linked rather than duplicated.
      */
-    @Transactional
     /**
      * DMS la Distributor profile irukku, aana login (User) illaadha DPs ku login create pannum.
      * Username = DP mobile number (10 digit), password = random; Admin indha list ah DPs ku anuppanum.
      * Password ah server la save pannadhu hash mattum — indha response la mattum orey thadava varum.
      */
-    @org.springframework.transaction.annotation.Transactional
+    @Transactional
     public ApiResponse<List<java.util.Map<String, String>>> createMissingDistributorLogins() {
 
         securityUtils.assertAdmin();
@@ -384,6 +383,7 @@ public class UserService {
                 .success(true).message("Done").data(out).build();
     }
 
+    @Transactional
     public ApiResponse<List<String>> repairMissingProfiles() {
 
         securityUtils.assertAdmin();

@@ -100,9 +100,6 @@ public class UserController {
         return ResponseEntity.ok(userService.approveUser(id, distributorId, superStockistId));
     }
 
-    // Backfills missing distributor / super stockist profiles for accounts
-    // created before auto-provisioning existed. Idempotent -- running it
-    // twice is a no-op.
     // DMS DPs ku login illana create (username = mobile, random password -> Admin DPs ku anuppanum).
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/create-distributor-logins")
@@ -111,6 +108,9 @@ public class UserController {
         return ResponseEntity.ok(userService.createMissingDistributorLogins());
     }
 
+    // Backfills missing distributor / super stockist profiles for accounts
+    // created before auto-provisioning existed. Idempotent -- running it
+    // twice is a no-op.
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/repair-profiles")
     public ResponseEntity<ApiResponse<List<String>>> repairMissingProfiles() {
