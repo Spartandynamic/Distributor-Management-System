@@ -43,6 +43,8 @@ public class PortalOrderService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final SecurityUtils securityUtils;
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
 
     // ------------------------------------------------------------------
     // Request / response shapes
@@ -227,6 +229,66 @@ public class PortalOrderService {
                         i.getTotalAmount(), i.getInvoiceStatus(), i.getUpdatedAt()))
                 .toList();
         return ok("OK", list);
+    }
+
+    /** Staff portal DP login -> DMS login (adhe password). passwordHash = portal BCrypt hash. */
+    public record DpLogin(Long distributorId, String mobile, String name, String passwordHash) {}
+
+    /**
+     * Portal la DP ku irundha login ah DMS la create / update pannum, so DP adhe
+     * mobile + password la DMS la login pannalaam.
+     *  - DP ku DMS login illana -> create (username = 10 digit mobile)
+     *  - DMS login portal la irundhu vandhadhu ({portal}...) & portal password maarirundhaa -> update
+     *  - DP DMS la password maathirundhaa / Admin create pannadhu -> thodaadhu
+     */
+    @Transactional
+    public ApiResponse<Map<String, Integer>> syncDpLogins(List<DpLogin> list) {
+        int created = 0, updated = 0, skipped = 0;
+        Role role = roleRepository.findByRoleName(SecurityUtils.ROLE_DISTRIBUTOR).orElse(null);
+        if (role == null || list == null) return ok("No DISTRIBUTOR role", Map.of("created", 0, "updated", 0, "skipped", 0));
+        for (DpLogin l : list) {
+            if (l == null || isBlank(l.passwordHash()) || !l.passwordHash().startsWith("$2")) { skipped++; continue; }
+            Distributor d;
+            try {
+                d = findDistributor(l.distributorId(), l.mobile());
+            } catch (RuntimeException e) { skipped++; continue; }
+            String stored = com.spartan.dms.security.PortalCompatiblePasswordEncoder.PORTAL_PREFIX + l.passwordHash();
+            List<User> users = userRepository.findByDistributorId(d.getId());
+            if (!users.isEmpty()) {
+                User u = users.get(0);
+                if (u.getPassword() != null
+                        && u.getPassword().startsWith(com.spartan.dms.security.PortalCompatiblePasswordEncoder.PORTAL_PREFIX)
+                        && !u.getPassword().equals(stored)) {
+                    u.setPassword(stored);
+                    userRepository.save(u);
+                    updated++;
+                } else {
+                    skipped++;
+                }
+                continue;
+            }
+            String mob = digits10(d.getMobileNumber());
+            if (mob == null) mob = digits10(l.mobile());
+            if (mob == null || userRepository.existsByUsername(mob) || userRepository.existsByMobileNumber(mob)) { skipped++; continue; }
+            User u = new User();
+            u.setFullName(!isBlank(d.getContactPerson()) ? d.getContactPerson() : nz(l.name(), d.getDistributorName()));
+            u.setUsername(mob);
+            u.setMobileNumber(mob);
+            u.setPassword(stored);
+            u.setRole(role);
+            u.setDistributor(d);
+            u.setActive(true);
+            u.setApprovalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED);
+            userRepository.save(u);
+            auditLogService.logAs("CREATE", "USER", u.getId(), "staff-portal", "PORTAL",
+                    "DP login copied from staff portal for " + d.getDistributorName());
+            created++;
+        }
+        Map<String, Integer> r = new LinkedHashMap<>();
+        r.put("created", created);
+        r.put("updated", updated);
+        r.put("skipped", skipped);
+        return ok("OK", r);
     }
 
     // ------------------------------------------------------------------

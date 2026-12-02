@@ -67,6 +67,11 @@ public class PortalSyncController {
         return ResponseEntity.ok(service.byPortalIds(list));
     }
 
+    @PostMapping("/dp-logins")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> dpLogins(@RequestBody List<DpLogin> body) {
+        return ResponseEntity.ok(service.syncDpLogins(body));
+    }
+
     @GetMapping("/primary")
     public ResponseEntity<ApiResponse<List<PrimaryBill>>> primary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime since) {

@@ -138,7 +138,8 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // BCrypt + staff portal DP passwords ("{portal}" hash) — see PortalCompatiblePasswordEncoder
+        return new PortalCompatiblePasswordEncoder();
     }
 
     @Bean
