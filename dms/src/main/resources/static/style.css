@@ -803,6 +803,7 @@ body.dark-mode .brisk-table thead th{
 body.dark-mode .brisk-table tbody td{
     color:#e7e7ea;
     border-color:#33363d;
+    background:transparent;
 }
 body.dark-mode .form-control,
 body.dark-mode .form-select{
@@ -1009,7 +1010,9 @@ body.dark-mode .topbar{ background:rgba(17,19,31,.85); }
 .brisk-table tbody tr{ transition:background .15s ease; }
 .brisk-table tbody tr:nth-child(even) td{ background:rgba(16,24,40,.015); }
 .brisk-table tbody tr:hover td{ background:var(--accent-soft); }
+body.dark-mode .brisk-table tbody tr:nth-child(even) td{ background:rgba(255,255,255,.02); }
 body.dark-mode .brisk-table tbody tr:hover td{ background:rgba(255,255,255,.04); }
+body.dark-mode .brisk-table{ --bs-table-bg:transparent; --bs-table-color:#e7e7ea; }
 .badge-soft{ background:var(--accent-soft); color:var(--accent-dark); }
 
 /* ---- Login ---- */
