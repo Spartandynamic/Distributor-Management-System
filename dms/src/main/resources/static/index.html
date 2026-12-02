@@ -366,6 +366,7 @@
             <a href="#" class="nav-link" data-section="ss-dispatch-history" data-exclusive-role="SUPER_STOCKIST"><i class="fa-solid fa-clock-rotate-left"></i><span>Dispatch History</span></a>
             <a href="#" class="nav-link" data-section="my-stock-ledger" data-exclusive-role="SUPER_STOCKIST"><i class="fa-solid fa-book-open"></i><span>Stock Ledger</span></a>
             <a href="#" class="nav-link" data-section="ss-notifications" data-exclusive-role="SUPER_STOCKIST"><i class="fa-solid fa-bell"></i><span>Notifications</span></a>
+            <a href="#" class="nav-link" data-section="so-orders" data-role-only="ADMIN,DISTRIBUTOR"><i class="fa-solid fa-cart-arrow-down"></i><span>SO Orders</span><span class="badge bg-danger ms-auto d-none" id="soOrdersPendingBadge">0</span></a>
             <a href="#" class="nav-link" data-section="dist-stock-requests" data-exclusive-role="DISTRIBUTOR"><i class="fa-solid fa-dolly"></i><span>Stock Requests</span></a>
             <a href="#" class="nav-link" data-section="dist-warehouse" data-exclusive-role="DISTRIBUTOR"><i class="fa-solid fa-warehouse"></i><span>Warehouse Stock</span></a>
             <a href="#" class="nav-link" data-section="dist-assignments" data-exclusive-role="DISTRIBUTOR"><i class="fa-solid fa-clipboard-list"></i><span>My Assignments</span></a>
@@ -1382,6 +1383,35 @@
                         <table class="table brisk-table">
                             <thead><tr><th>Shop</th><th>Product</th><th>Qty</th><th>Status</th><th>Remarks</th><th class="text-end">Action</th></tr></thead>
                             <tbody id="distAssignmentsTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================= SO ORDERS (from staff portal) ================= -->
+            <section class="page-section d-none" id="section-so-orders">
+                <div class="page-heading">
+                    <div><h3>SO Orders</h3><p>Orders taken by Sales Officers in the staff portal. Accept, bill and deliver them here &mdash; the SO, ASM and Admin see every update in the staff portal.</p></div>
+                    <div class="d-flex gap-2 align-items-center">
+                        <select class="form-select" id="soOrdersStatusFilter" style="min-width:160px">
+                            <option value="ACTIVE">Open (Pending / Accepted)</option>
+                            <option value="PENDING">Pending</option>
+                            <option value="ACCEPTED">Accepted</option>
+                            <option value="BILLED">Billed</option>
+                            <option value="DELIVERED">Delivered</option>
+                            <option value="REJECTED">Rejected</option>
+                            <option value="CANCELLED">Cancelled</option>
+                            <option value="ALL">All</option>
+                        </select>
+                        <input type="search" class="form-control" id="soOrdersSearch" placeholder="Search shop / SO / order no">
+                        <button class="btn btn-outline-secondary" id="soOrdersRefreshBtn" title="Refresh"><i class="fa-solid fa-rotate"></i></button>
+                    </div>
+                </div>
+                <div class="glass-card table-card">
+                    <div class="table-responsive">
+                        <table class="table brisk-table">
+                            <thead><tr><th>Date</th><th>Order</th><th>Shop</th><th>SO</th><th class="so-orders-dp-col">Distributor</th><th>Items</th><th class="text-end">Order amt</th><th class="text-end">Bill amt</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+                            <tbody id="soOrdersTableBody"></tbody>
                         </table>
                     </div>
                 </div>

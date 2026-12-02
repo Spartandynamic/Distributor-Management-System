@@ -18,6 +18,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     boolean existsByInvoiceNumber(String invoiceNumber);
 
+    // Staff portal Primary sync: SS -> DP bills changed after a time.
+    List<Invoice> findByInvoiceLevelAndUpdatedAtAfterOrderByUpdatedAtAsc(
+            com.spartan.dms.enums.InvoiceLevel invoiceLevel, java.time.LocalDateTime since);
+
     // BUG-H4 fix: shared fragment excluding CANCELLED invoices from every
     // business aggregate below (sales/paid/pending totals, trends,
     // distributor/product rankings). A cancelled invoice never represents

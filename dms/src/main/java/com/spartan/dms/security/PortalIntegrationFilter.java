@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -38,6 +39,7 @@ public class PortalIntegrationFilter extends OncePerRequestFilter {
 
     public static final String KEY_HEADER = "X-Portal-Key";
     public static final String PHONE_HEADER = "X-Portal-Phone";
+    public static final String SYNC_PREFIX = "/api/v1/integration/portal/sync/";
 
     // Portal vazhiya DP use panra API mattum. Admin endpoints ithula illa.
     private static final List<String> ALLOWED = List.of(
@@ -81,6 +83,23 @@ public class PortalIntegrationFilter extends OncePerRequestFilter {
             return;
         }
         String path = req.getRequestURI();
+
+        // Portal SERVER sync (SO orders, DP list, Primary) — DP phone vendaam.
+        // Key sari-naa "staff-portal" service user-aa ROLE_PORTAL mattum kudukkurom.
+        if (path.startsWith(SYNC_PREFIX)) {
+            UsernamePasswordAuthenticationToken svc = new UsernamePasswordAuthenticationToken(
+                    "staff-portal", null, List.of(new SimpleGrantedAuthority("ROLE_PORTAL")));
+            SecurityContext sctx = SecurityContextHolder.createEmptyContext();
+            sctx.setAuthentication(svc);
+            SecurityContextHolder.setContext(sctx);
+            try {
+                chain.doFilter(req, res);
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+            return;
+        }
+
         if (ALLOWED.stream().noneMatch(path::startsWith)) {
             deny(res, 403, "This DMS page is not open for the staff portal.");
             return;
