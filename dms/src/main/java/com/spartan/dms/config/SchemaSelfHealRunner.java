@@ -68,6 +68,11 @@ public class SchemaSelfHealRunner implements CommandLineRunner {
             {"warehouses", "distributor_id"},
             {"warehouses", "super_stockist_id"},
             {"distributors", "super_stockist_id"},
+            // Email is optional (most DPs have none) -- same as db/2026-09-30-optional-email.sql
+            {"users", "email"},
+            {"distributors", "email"},
+            {"super_stockists", "email"},
+            {"shops", "email"},
     };
 
     private final DataSource dataSource;
