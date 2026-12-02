@@ -363,15 +363,17 @@ public class UserService {
                 continue;
             }
             String pw = com.spartan.dms.util.PasswordGenerator.generatePassword(10);
-            User u = new User();
-            u.setFullName(d.getContactPerson() != null && !d.getContactPerson().isBlank() ? d.getContactPerson() : d.getDistributorName());
-            u.setUsername(digits);
-            u.setMobileNumber(digits);
-            u.setPassword(passwordEncoder.encode(pw));
-            u.setRole(role);
-            u.setDistributor(d);
-            u.setActive(true);
-            u.setApprovalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED);
+            User u = User.builder()
+                    .fullName(d.getContactPerson() != null && !d.getContactPerson().isBlank() ? d.getContactPerson() : d.getDistributorName())
+                    .username(digits)
+                    .mobileNumber(digits)
+                    .password(passwordEncoder.encode(pw))
+                    .role(role)
+                    .distributor(d)
+                    .active(true)
+                    .approvalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED)
+                    .failedLoginAttempts(0)
+                    .build();
             userRepository.save(u);
             auditLogService.log("CREATE", "USER", u.getId(), "DP login created for " + d.getDistributorName());
             row.put("username", digits);

@@ -68,7 +68,7 @@ public class PortalSyncController {
     }
 
     @PostMapping("/dp-logins")
-    public ResponseEntity<ApiResponse<Map<String, Integer>>> dpLogins(@RequestBody List<DpLogin> body) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> dpLogins(@RequestBody List<DpLogin> body) {
         return ResponseEntity.ok(service.syncDpLogins(body));
     }
 

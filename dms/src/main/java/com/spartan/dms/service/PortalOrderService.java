@@ -242,16 +242,17 @@ public class PortalOrderService {
      *  - DP DMS la password maathirundhaa / Admin create pannadhu -> thodaadhu
      */
     @Transactional
-    public ApiResponse<Map<String, Integer>> syncDpLogins(List<DpLogin> list) {
+    public ApiResponse<Map<String, Object>> syncDpLogins(List<DpLogin> list) {
         int created = 0, updated = 0, skipped = 0;
+        List<String> notes = new ArrayList<>();
         Role role = roleRepository.findByRoleName(SecurityUtils.ROLE_DISTRIBUTOR).orElse(null);
-        if (role == null || list == null) return ok("No DISTRIBUTOR role", Map.of("created", 0, "updated", 0, "skipped", 0));
+        if (role == null || list == null) return ok("No DISTRIBUTOR role", Map.<String, Object>of("created", 0, "updated", 0, "skipped", 0));
         for (DpLogin l : list) {
-            if (l == null || isBlank(l.passwordHash()) || !l.passwordHash().startsWith("$2")) { skipped++; continue; }
+            if (l == null || isBlank(l.passwordHash()) || !l.passwordHash().startsWith("$2")) { skipped++; notes.add((l == null ? "?" : l.mobile()) + ": no portal password"); continue; }
             Distributor d;
             try {
                 d = findDistributor(l.distributorId(), l.mobile());
-            } catch (RuntimeException e) { skipped++; continue; }
+            } catch (RuntimeException e) { skipped++; notes.add(l.mobile() + ": " + e.getMessage()); continue; }
             String stored = com.spartan.dms.security.PortalCompatiblePasswordEncoder.PORTAL_PREFIX + l.passwordHash();
             List<User> users = userRepository.findByDistributorId(d.getId());
             if (!users.isEmpty()) {
@@ -264,30 +265,40 @@ public class PortalOrderService {
                     updated++;
                 } else {
                     skipped++;
+                    notes.add(l.mobile() + ": DMS login already exists (username " + u.getUsername()
+                            + (u.getPassword() != null && u.getPassword().startsWith(com.spartan.dms.security.PortalCompatiblePasswordEncoder.PORTAL_PREFIX)
+                               ? ", portal password" : ", own DMS password") + ")");
                 }
                 continue;
             }
             String mob = digits10(d.getMobileNumber());
             if (mob == null) mob = digits10(l.mobile());
-            if (mob == null || userRepository.existsByUsername(mob) || userRepository.existsByMobileNumber(mob)) { skipped++; continue; }
-            User u = new User();
-            u.setFullName(!isBlank(d.getContactPerson()) ? d.getContactPerson() : nz(l.name(), d.getDistributorName()));
-            u.setUsername(mob);
-            u.setMobileNumber(mob);
-            u.setPassword(stored);
-            u.setRole(role);
-            u.setDistributor(d);
-            u.setActive(true);
-            u.setApprovalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED);
+            if (mob == null) { skipped++; notes.add(l.mobile() + ": no 10-digit mobile"); continue; }
+            if (userRepository.existsByUsername(mob) || userRepository.existsByMobileNumber(mob)) {
+                skipped++; notes.add(mob + ": another DMS login already uses this mobile"); continue;
+            }
+            User u = User.builder()
+                    .fullName(!isBlank(d.getContactPerson()) ? d.getContactPerson() : nz(l.name(), d.getDistributorName()))
+                    .username(mob)
+                    .mobileNumber(mob)
+                    .password(stored)
+                    .role(role)
+                    .distributor(d)
+                    .active(true)
+                    .approvalStatus(com.spartan.dms.enums.ApprovalStatus.APPROVED)
+                    .failedLoginAttempts(0)
+                    .build();
             userRepository.save(u);
             auditLogService.logAs("CREATE", "USER", u.getId(), "staff-portal", "PORTAL",
                     "DP login copied from staff portal for " + d.getDistributorName());
             created++;
+            notes.add(mob + ": created");
         }
-        Map<String, Integer> r = new LinkedHashMap<>();
+        Map<String, Object> r = new LinkedHashMap<>();
         r.put("created", created);
         r.put("updated", updated);
         r.put("skipped", skipped);
+        r.put("notes", notes);
         return ok("OK", r);
     }
 
