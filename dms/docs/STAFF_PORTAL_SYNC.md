@@ -61,6 +61,6 @@ Base: `https://dms.spartandynamic.com/api/v1/integration/portal/sync`
 
 ### Order object (changes / lookup / POST response)
 
-`id, portalOrderId, status (PENDING|ACCEPTED|BILLED|DELIVERED|REJECTED|CANCELLED), distributorId, distributorName, shopId, shopName, soCode, soName, orderDate, orderTotal, dpNote (reject reason / DP note), invoiceId, invoiceNumber, invoiceDate, billedAmount, paidAmount, balanceAmount, paymentStatus, acceptedAt, billedAt, deliveredAt, closedAt, updatedAt, items[{id, productId, productName, quantity, unitPrice, billedQuantity}]`
+`id, portalOrderId, status (PENDING|ACCEPTED|BILLED|DELIVERED|REJECTED|CANCELLED), distributorId, distributorName, shopId, shopName, soCode, soName, orderDate, orderTotal, dpNote (reject reason / DP note), invoiceId, invoiceNumber, invoiceDate, billedAmount, paidAmount, returnedAmount, balanceAmount, paymentStatus, invoiceStatus, invoiceItems[{productName, quantity, unitPrice, gstPercentage, totalAmount}], acceptedAt, billedAt, deliveredAt, closedAt, updatedAt, items[{id, productId, productName, quantity, unitPrice, billedQuantity}]`
 
 Keep the largest `updatedAt` you have seen and send it as the next `since`. Send `since` a little earlier (about 5 seconds) so no change is missed. Updates are idempotent, so receiving the same order twice is fine.

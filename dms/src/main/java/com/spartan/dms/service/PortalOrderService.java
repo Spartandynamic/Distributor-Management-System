@@ -38,6 +38,7 @@ public class PortalOrderService {
     private final ProductRepository productRepository;
     private final ShopRepository shopRepository;
     private final InvoiceRepository invoiceRepository;
+    private final InvoiceItemRepository invoiceItemRepository;
     private final InvoiceService invoiceService;
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
@@ -73,6 +74,10 @@ public class PortalOrderService {
 
     public record BillLine(Long itemId, Long productId, Integer quantity) {}
 
+    /** Bill la actual-aa potta lines (DMS price + GST). */
+    public record InvoiceLineView(String productName, Integer quantity, BigDecimal unitPrice,
+                                  BigDecimal gstPercentage, BigDecimal totalAmount) {}
+
     public record ItemView(Long id, Long productId, String productCode, String productName,
                            Integer quantity, BigDecimal unitPrice, Integer billedQuantity) {}
 
@@ -83,7 +88,8 @@ public class PortalOrderService {
             String soCode, String soName, String soMobile,
             LocalDate orderDate, BigDecimal orderTotal, String remarks, String dpNote,
             Long invoiceId, String invoiceNumber, LocalDate invoiceDate,
-            BigDecimal billedAmount, BigDecimal paidAmount, BigDecimal balanceAmount, String paymentStatus,
+            BigDecimal billedAmount, BigDecimal paidAmount, BigDecimal returnedAmount, BigDecimal balanceAmount,
+            String paymentStatus, String invoiceStatus, List<InvoiceLineView> invoiceItems,
             LocalDateTime createdAt, LocalDateTime acceptedAt, LocalDateTime billedAt,
             LocalDateTime deliveredAt, LocalDateTime closedAt, LocalDateTime updatedAt,
             List<ItemView> items) {}
@@ -523,6 +529,12 @@ public class PortalOrderService {
                 it.getProduct() != null ? it.getProduct().getId() : null,
                 it.getProduct() != null ? it.getProduct().getProductCode() : null,
                 it.getProductName(), it.getQuantity(), it.getUnitPrice(), it.getBilledQuantity())).toList();
+        List<InvoiceLineView> invLines = inv == null ? List.of()
+                : invoiceItemRepository.findByInvoiceIdWithProduct(inv.getId()).stream()
+                    .map(li -> new InvoiceLineView(
+                            li.getProduct() != null ? li.getProduct().getProductName() : null,
+                            li.getQuantity(), li.getUnitPrice(), li.getGstPercentage(), li.getTotalAmount()))
+                    .toList();
         LocalDateTime upd = o.getUpdatedAt();
         if (inv != null && inv.getUpdatedAt() != null && (upd == null || inv.getUpdatedAt().isAfter(upd))) {
             upd = inv.getUpdatedAt();
@@ -540,8 +552,11 @@ public class PortalOrderService {
                 // live bill total: admin bill edit pannaalum correct-aa varum
                 inv != null ? inv.getTotalAmount() : o.getBilledAmount(),
                 inv != null ? inv.getPaidAmount() : null,
+                inv != null ? inv.getReturnedAmount() : null,
                 inv != null ? inv.getBalanceAmount() : null,
                 inv != null ? inv.getPaymentStatus() : null,
+                inv != null ? inv.getInvoiceStatus() : null,
+                invLines,
                 o.getCreatedAt(), o.getAcceptedAt(), o.getBilledAt(), o.getDeliveredAt(), o.getClosedAt(), upd,
                 items);
     }
