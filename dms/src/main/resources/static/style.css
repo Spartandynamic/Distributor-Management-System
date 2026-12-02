@@ -1013,6 +1013,13 @@ body.dark-mode .topbar{ background:rgba(17,19,31,.85); }
 body.dark-mode .brisk-table tbody tr:nth-child(even) td{ background:rgba(255,255,255,.02); }
 body.dark-mode .brisk-table tbody tr:hover td{ background:rgba(255,255,255,.04); }
 body.dark-mode .brisk-table{ --bs-table-bg:transparent; --bs-table-color:#e7e7ea; }
+body.dark-mode .text-muted,
+body.dark-mode .form-text,
+body.dark-mode .brisk-table td small{ color:#9aa1ad !important; }
+body.dark-mode .modal-content{ background:#1e2026; color:#e7e7ea; border-color:#33363d; }
+body.dark-mode .modal-header, body.dark-mode .modal-footer{ border-color:#33363d; }
+body.dark-mode .modal .table{ --bs-table-bg:transparent; --bs-table-color:#e7e7ea; }
+body.dark-mode .btn-close{ filter:invert(1) grayscale(1) brightness(2); }
 .badge-soft{ background:var(--accent-soft); color:var(--accent-dark); }
 
 /* ---- Login ---- */
