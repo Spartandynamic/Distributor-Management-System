@@ -3902,6 +3902,15 @@ function buildBreakdownBarChart(canvasId, existingInstance, rows, onBarClick){
 }
 
 async function loadAndRenderSalesBreakdown(){
+    // Not logged in yet (e.g. Chrome autofill fired a "change" on the login screen) — skip.
+    if (!getToken()) return;
+    // Chrome's password manager sometimes autofills the saved username into the
+    // District/State boxes. Keep the boxes in sync with the real filter values.
+    ["bdDistrict","bdState"].forEach(id => {
+        const el = document.getElementById(id);
+        const key = id === "bdDistrict" ? "district" : "state";
+        if (el && el.value.trim() !== (breakdownFilters[key] || "")) el.value = breakdownFilters[key] || "";
+    });
     renderBreakdownChips();
     try{
         const [districtRows, distributorRows, ssRows] = await Promise.all([
@@ -3932,6 +3941,7 @@ async function loadAndRenderSalesBreakdown(){
 
 ["bdDistrict","bdState"].forEach(id => {
     document.getElementById(id).addEventListener("change", (e) => {
+        if (!getToken()) return; // ignore autofill changes before login
         breakdownFilters[id === "bdDistrict" ? "district" : "state"] = e.target.value.trim();
         loadAndRenderSalesBreakdown();
     });

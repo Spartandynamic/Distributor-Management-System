@@ -133,11 +133,11 @@
 
                 <div class="input-floating mb-3">
                     <i class="fa-solid fa-user input-icon"></i>
-                    <input type="text" class="form-control" id="loginUsername" placeholder="Username" required>
+                    <input type="text" class="form-control" id="loginUsername" placeholder="Username" autocomplete="username" required>
                 </div>
                 <div class="input-floating mb-2">
                     <i class="fa-solid fa-lock input-icon"></i>
-                    <input type="password" class="form-control" id="loginPassword" placeholder="Password" required>
+                    <input type="password" class="form-control" id="loginPassword" placeholder="Password" autocomplete="current-password" required>
                     <i class="fa-solid fa-eye toggle-eye" data-target="loginPassword"></i>
                 </div>
                 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -667,10 +667,10 @@
                     </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6 col-md-2">
-                            <input type="text" class="form-control form-control-sm" id="bdDistrict" placeholder="District">
+                            <input type="text" class="form-control form-control-sm" id="bdDistrict" name="bdDistrict" placeholder="District" autocomplete="off" data-lpignore="true">
                         </div>
                         <div class="col-6 col-md-2">
-                            <input type="text" class="form-control form-control-sm" id="bdState" placeholder="State">
+                            <input type="text" class="form-control form-control-sm" id="bdState" name="bdState" placeholder="State" autocomplete="off" data-lpignore="true">
                         </div>
                         <div class="col-6 col-md-2">
                             <select class="form-select form-select-sm" id="bdDistributor"><option value="">All Distributors</option></select>
@@ -2939,6 +2939,6 @@ Subject to local jurisdiction.</textarea></div>
 <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script defer src="script.js?v=6"></script>
+<script defer src="script.js?v=7"></script>
 </body>
 </html>
