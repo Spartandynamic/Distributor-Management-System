@@ -55,6 +55,15 @@ public class PortalOrderController {
         return ResponseEntity.ok(service.bill(id, body));
     }
 
+    /** Admin: munnaadi vandha "not linked" items ah DMS product oda link pannum. */
+    @PostMapping("/relink-products")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Integer>> relinkProducts() {
+        int n = service.relinkUnlinkedItems();
+        return ResponseEntity.ok(ApiResponse.<Integer>builder()
+                .success(true).message(n + " item(s) linked").data(n).build());
+    }
+
     @PostMapping("/{id}/deliver")
     public ResponseEntity<ApiResponse<OrderView>> deliver(@PathVariable Long id) {
         return ResponseEntity.ok(service.deliver(id));

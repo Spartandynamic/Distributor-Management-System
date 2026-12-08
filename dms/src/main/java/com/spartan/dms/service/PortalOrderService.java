@@ -525,8 +525,52 @@ public class PortalOrderService {
                     .filter(p -> p.getProductName() != null && p.getProductName().trim().equalsIgnoreCase(n))
                     .toList();
             if (same.size() == 1) return same.get(0);
+            Product byKey = matchByName(n, productRepository.findAll());
+            if (byKey != null) return byKey;
         }
         return null; // DP bill podumbodhu select pannuvaaru
+    }
+
+    /**
+     * Portal per ("SALT PISTA(100GM)") DMS per ("Salted Pista(100 grams)-001-MRP:-540")
+     * oda spelling/unit vithiyaasam irundhaalum match pannum. Orey oru product match aanaa mattum.
+     */
+    private static Product matchByName(String name, List<Product> products) {
+        String k = com.spartan.dms.util.ProductNameMatcher.key(name);
+        if (k == null) return null;
+        Product found = null;
+        for (Product p : products) {
+            if (k.equals(com.spartan.dms.util.ProductNameMatcher.key(p.getProductName()))) {
+                if (found != null) return null; // rendu match — DP select pannattum
+                found = p;
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Munnaadi vandha SO order items la product link illaama irundhaa (not linked),
+     * per vechu DMS product oda link pannum. App start aagumbodhum, Admin endpoint la irundhum odum.
+     */
+    @Transactional
+    public int relinkUnlinkedItems() {
+        List<Product> products = productRepository.findAll();
+        int linked = 0;
+        for (PortalOrder o : orderRepository.findAll()) {
+            for (PortalOrderItem it : o.getItems()) {
+                if (it.getProduct() != null) continue;
+                Product p = matchByName(it.getProductName(), products);
+                if (p != null) {
+                    it.setProduct(p);
+                    linked++;
+                }
+            }
+        }
+        if (linked > 0) {
+            auditLogService.log("UPDATE", "PORTAL_ORDER", null,
+                    "Linked " + linked + " SO order item(s) to DMS products by name");
+        }
+        return linked;
     }
 
     private Shop resolveShop(PortalOrder o, Long requestedShopId) {
