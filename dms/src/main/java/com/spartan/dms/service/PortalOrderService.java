@@ -340,6 +340,19 @@ public class PortalOrderService {
         return ok("Order accepted", toView(o));
     }
 
+    /** Thappa Accept pannitta: ACCEPTED -> PENDING (bill podaadha varaikkum mattum). */
+    @Transactional
+    public ApiResponse<OrderView> undoAccept(Long id) {
+        PortalOrder o = loadForCurrentUser(id);
+        requireStatus(o, PortalOrderStatus.ACCEPTED);
+        o.setStatus(PortalOrderStatus.PENDING);
+        o.setAcceptedAt(null);
+        o.setDpNote(null);
+        o = orderRepository.save(o);
+        auditLogService.log("UPDATE", "PORTAL_ORDER", o.getId(), "Undo accept — SO order " + o.getPortalOrderId() + " back to Pending");
+        return ok("Accept undone — order is Pending again", toView(o));
+    }
+
     @Transactional
     public ApiResponse<OrderView> reject(Long id, String reason) {
         PortalOrder o = loadForCurrentUser(id);

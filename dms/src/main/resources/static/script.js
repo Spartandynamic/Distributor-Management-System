@@ -2377,6 +2377,9 @@ function renderSoOrders(){
         if (o.status === "PENDING"){
             action += `<button class="btn btn-sm btn-success me-1" data-so-accept="${o.id}">Accept</button>`;
         }
+        if (o.status === "ACCEPTED"){
+            action += `<button class="btn btn-sm btn-outline-secondary me-1" data-so-undo="${o.id}" title="Thappa accept pannitta, Pending-ku thirumba">Undo</button>`;
+        }
         if (o.status === "PENDING" || o.status === "ACCEPTED"){
             action += `<button class="btn btn-sm btn-primary me-1" data-so-bill="${o.id}">Bill</button>
                        <button class="btn btn-sm btn-outline-danger" data-so-reject="${o.id}">Reject</button>`;
@@ -2403,6 +2406,7 @@ function renderSoOrders(){
     const body = document.getElementById("soOrdersTableBody");
     body.querySelectorAll("[data-so-view]").forEach(b => b.addEventListener("click", () => openSoOrderView(Number(b.dataset.soView))));
     body.querySelectorAll("[data-so-accept]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soAccept), "accept")));
+    body.querySelectorAll("[data-so-undo]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soUndo), "undo-accept")));
     body.querySelectorAll("[data-so-deliver]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soDeliver), "deliver")));
     body.querySelectorAll("[data-so-reject]").forEach(b => b.addEventListener("click", () => openSoOrderReject(Number(b.dataset.soReject))));
     body.querySelectorAll("[data-so-bill]").forEach(b => b.addEventListener("click", () => openSoOrderBill(Number(b.dataset.soBill))));
@@ -2427,7 +2431,7 @@ async function soOrderSimpleAction(id, action){
     showSpinner();
     try{
         const res = await apiRequest(ENDPOINTS.portalOrders + "/" + id + "/" + action, { method:"POST", body:{} });
-        showToast(action === "accept" ? "Order accepted" : "Marked delivered", (res && res.message) || "The SO will see this in the staff portal.", "success");
+        showToast(action === "accept" ? "Order accepted" : action === "undo-accept" ? "Back to Pending" : "Marked delivered", (res && res.message) || "The SO will see this in the staff portal.", "success");
         await loadAndRenderSoOrders();
     }catch(err){
         showApiError(err, "Could not update the order");

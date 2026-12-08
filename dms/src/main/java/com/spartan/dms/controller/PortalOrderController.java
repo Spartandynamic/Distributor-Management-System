@@ -44,6 +44,11 @@ public class PortalOrderController {
         return ResponseEntity.ok(service.accept(id, body != null ? body.get("note") : null));
     }
 
+    @PostMapping("/{id}/undo-accept")
+    public ResponseEntity<ApiResponse<OrderView>> undoAccept(@PathVariable Long id) {
+        return ResponseEntity.ok(service.undoAccept(id));
+    }
+
     @PostMapping("/{id}/reject")
     public ResponseEntity<ApiResponse<OrderView>> reject(@PathVariable Long id,
                                                          @RequestBody(required = false) Map<String, String> body) {
