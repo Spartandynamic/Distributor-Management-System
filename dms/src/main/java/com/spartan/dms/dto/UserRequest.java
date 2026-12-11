@@ -45,8 +45,13 @@ public class UserRequest {
     // already the authorization for that.
     private String currentPassword;
 
-    @NotNull(message = "Role is required")
+    // Either roleId or roleType (ADMIN / SUPER_STOCKIST / DISTRIBUTOR) — the
+    // Users form now sends roleType from a dropdown, since roles have no list
+    // endpoint and nobody knows the numeric id. On edit, both may be blank:
+    // the user keeps their current role.
     private Long roleId;
+
+    private String roleType;
 
     // Required when roleId refers to the DISTRIBUTOR role; the account
     // created will be scoped to this distributor. Ignored for ADMIN users.
