@@ -88,8 +88,10 @@ public class UserService {
         }
         validatePasswordStrength(effectivePassword);
 
-        Role role = roleRepository.findById(request.getRoleId())
-                .orElseThrow(() -> new ResourceNotFoundException("Role not found"));
+        Role role = resolveRole(request);
+        if (role == null) {
+            throw new BadRequestException("Role is required");
+        }
 
         User user = userMapper.toEntity(request);
         user.setRole(role);
@@ -197,9 +199,13 @@ public class UserService {
             user.setPassword(passwordEncoder.encode(request.getPassword()));
         }
 
-        if (request.getRoleId() != null) {
-            Role role = roleRepository.findById(request.getRoleId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Role not found"));
+        Role requestedRole = resolveRole(request);
+        // Same role as now (e.g. the edit form just resending it) -> nothing to re-link.
+        if (requestedRole != null && user.getRole() != null && requestedRole.getId().equals(user.getRole().getId())) {
+            requestedRole = null;
+        }
+        if (requestedRole != null) {
+            Role role = requestedRole;
 
             boolean wasAdmin = user.getRole() != null
                     && com.spartan.dms.security.SecurityUtils.ROLE_ADMIN.equalsIgnoreCase(user.getRole().getRoleName());
@@ -707,4 +713,18 @@ public class UserService {
                             + " characters and contain at least one letter and one digit");
         }
     }
+
+    /** roleId wins if given; otherwise roleType by name (ADMIN / SUPER_STOCKIST / DISTRIBUTOR); null if neither. */
+    private Role resolveRole(UserRequest request) {
+        if (request.getRoleId() != null) {
+            return roleRepository.findById(request.getRoleId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Role not found"));
+        }
+        String t = request.getRoleType();
+        if (t == null || t.isBlank()) return null;
+        String name = t.trim().toUpperCase().replace("ROLE_", "").replace(' ', '_');
+        return roleRepository.findByRoleName(name)
+                .orElseThrow(() -> new BadRequestException("Unknown role: " + t));
+    }
+
 }
