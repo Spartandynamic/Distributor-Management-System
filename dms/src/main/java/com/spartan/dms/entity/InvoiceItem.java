@@ -29,10 +29,9 @@ public class InvoiceItem extends BaseEntity {
     @Column(name = "quantity", nullable = false)
     private Integer quantity;
 
-    // Quantity actually dispatched for this line — purely informational,
-    // printed on the invoice as "Qty Shipped" alongside "quantity" (the
-    // billed quantity that drives pricing, tax and stock deduction).
-    // Defaults to the same value as quantity when not given separately.
+    // Quantity actually dispatched for this line (billed + free pieces),
+    // printed as "Qty Shipped". Stock moves by THIS quantity; "quantity"
+    // (billed) drives price and tax only. Defaults to the billed quantity.
     @Column(name = "shipped_quantity")
     private Integer shippedQuantity;
 

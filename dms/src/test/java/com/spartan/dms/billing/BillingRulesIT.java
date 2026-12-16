@@ -1,0 +1,213 @@
+package com.spartan.dms.billing;
+
+import com.spartan.dms.dto.*;
+import com.spartan.dms.entity.*;
+import com.spartan.dms.exception.BadRequestException;
+import com.spartan.dms.repository.*;
+import com.spartan.dms.service.*;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.*;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Billing rules, end to end on a real (throw-away) MySQL. Needs DB_URL etc.; CI provides it. */
+@SpringBootTest
+@ActiveProfiles("test")
+class BillingRulesIT {
+
+    static final String CO = "COMPANY_TO_SUPER_STOCKIST", SSDP = "SUPER_STOCKIST_TO_DISTRIBUTOR", SHOP = "DISTRIBUTOR_TO_SHOP";
+
+    @Autowired InvoiceService invoices;
+    @Autowired PortalOrderService portalOrders;
+    @Autowired ProductRepository products;
+    @Autowired CategoryRepository categories;
+    @Autowired SuperStockistRepository sss;
+    @Autowired DistributorRepository dps;
+    @Autowired ShopRepository shops;
+    @Autowired WarehouseRepository wh;
+    @Autowired TransactionTemplate tx;
+
+    SuperStockist ss;
+    Distributor dp;
+    Product p;
+
+    <T> T web(Callable<T> c) {
+        return tx.execute(x -> { try { return c.call(); } catch (RuntimeException e) { throw e; } catch (Exception e) { throw new RuntimeException(e); } });
+    }
+    void as(String user, String role) {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                org.springframework.security.core.userdetails.User.withUsername(user).password("x").roles(role).build(),
+                null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+    static BigDecimal bd(String s) { return new BigDecimal(s); }
+    static void eq(String expected, BigDecimal actual) { assertEquals(0, bd(expected).compareTo(actual), "expected " + expected + " but was " + actual); }
+    static String mobile() { return String.valueOf(9000000000L + ThreadLocalRandom.current().nextLong(999999999L)); }
+    static LocalDate today() { return LocalDate.now(ZoneId.of("Asia/Kolkata")); }
+
+    @BeforeEach
+    void setUp() {
+        as("admin", "ADMIN");
+        ss = sss.findBySuperStockistNameContainingIgnoreCase("Sample Super Stockist").get(0);
+        dp = newDp(null);
+        p = newProduct();
+    }
+    @AfterEach
+    void clear() { SecurityContextHolder.clearContext(); }
+
+    Distributor newDp(String gst) {
+        Distributor d = new Distributor();
+        d.setDistributorName("DP " + System.nanoTime()); d.setContactPerson("Person"); d.setMobileNumber(mobile());
+        d.setAddress("12 Test Street"); d.setState("Tamil Nadu"); d.setDistrict("Madurai"); d.setGstNumber(gst);
+        d.setSuperStockist(ss); d.setActive(true);
+        return dps.save(d);
+    }
+    Product newProduct() {
+        Category c = categories.findAll().stream().findFirst().orElseGet(() -> {
+            Category x = new Category(); x.setCategoryName("Test"); x.setActive(true); return categories.save(x);
+        });
+        return products.save(Product.builder().productName("Test pack " + System.nanoTime()).productCode("T" + System.nanoTime())
+                .category(c).unit("PACK").stockQuantity(100).minimumStock(0).purchasePrice(bd("90")).ssPrice(bd("100"))
+                .distributorPrice(bd("105")).sellingPrice(bd("115.50")).mrp(bd("150")).gstPercentage(bd("5")).active(true).build());
+    }
+    Shop newShop() {
+        return shops.save(Shop.builder().shopName("Shop " + System.nanoTime()).ownerName("Owner").mobileNumber(mobile()).distributor(dp).active(true).build());
+    }
+    InvoiceRequest req(String level, int billed, Integer shipped) {
+        InvoiceRequest r = new InvoiceRequest();
+        r.setInvoiceLevel(level); r.setInvoiceDate(today());
+        InvoiceRequest.InvoiceItemRequest i = new InvoiceRequest.InvoiceItemRequest();
+        i.setProductId(p.getId()); i.setQuantity(billed); i.setShippedQuantity(shipped);
+        r.setItems(new ArrayList<>(List.of(i)));
+        if (!level.equals(SHOP)) r.setSuperStockistId(ss.getId());
+        if (!level.equals(CO)) r.setDistributorId(dp.getId());
+        return r;
+    }
+    InvoiceResponse bill(InvoiceRequest r) { return web(() -> invoices.createInvoice(r).getData()); }
+    void stock(int company, int ssQty, int dpQty) {
+        assertEquals(List.of(company, ssQty, dpQty), List.of(
+                products.findById(p.getId()).orElseThrow().getStockQuantity(),
+                wh.findBySuperStockistIdAndProductId(ss.getId(), p.getId()).map(Warehouse::getQuantity).orElse(0),
+                wh.findByDistributorIdAndProductId(dp.getId(), p.getId()).map(Warehouse::getQuantity).orElse(0)), "company / SS / DP stock");
+    }
+
+    @Test
+    void ssToDpAddsGstAndMovesShippedQuantity() {
+        bill(req(CO, 50, null));
+        as("superstockist", "SUPER_STOCKIST");
+        InvoiceResponse b = bill(req(SSDP, 12, 13));                 // 12 billed + 1 free
+        eq("1260", b.getSubTotal()); eq("63", b.getTaxAmount()); eq("1323", b.getTotalAmount());
+        stock(50, 37, 13);
+        assertEquals(ss.getSuperStockistName(), b.getSeller().getName());
+        assertEquals(dp.getDistributorName(), b.getBuyer().getName());
+        assertTrue(b.getBuyer().getAddress().contains("12 Test Street"));
+        assertTrue(web(() -> invoices.generateInvoicePdfBytes(b.getId())).length > 500);
+        as("admin", "ADMIN");
+        web(() -> invoices.deleteInvoice(b.getId()));
+        stock(50, 50, 0);
+    }
+
+    @Test
+    void clientCannotChangePriceOrGst() {
+        InvoiceRequest r = req(CO, 10, null);
+        r.getItems().get(0).setUnitPrice(bd("1")); r.getItems().get(0).setGstPercentage(bd("500"));
+        eq("1050", bill(r).getTotalAmount());
+        InvoiceRequest blank = req(CO, 10, null);
+        eq("50", bill(blank).getTaxAmount());
+    }
+
+    @Test
+    void shopPriceIsFinalOnBothBillingScreens() {
+        bill(req(CO, 60, null)); bill(req(SSDP, 50, null));
+        Shop s = newShop();
+        InvoiceRequest r = req(SHOP, 10, null); r.setShopId(s.getId());
+        InvoiceResponse direct = bill(r);
+        eq("1155", direct.getTotalAmount()); eq("0", direct.getTaxAmount());
+
+        InvoiceResponse fromOrder = web(() -> invoices.getInvoiceById(billSoOrder(s)).getData());
+        eq("1155", fromOrder.getTotalAmount()); eq("0", fromOrder.getTaxAmount());
+
+        dp.setGstNumber("33ABCDE1234F1Z5"); dp = dps.save(dp);       // registered DP: same total, GST shown from inside it
+        InvoiceResponse gst = bill(r);
+        eq("1155", gst.getTotalAmount()); eq("55", gst.getTaxAmount()); eq("1100", gst.getSubTotal());
+    }
+
+    Long billSoOrder(Shop s) {
+        var v = portalOrders.receiveFromPortal(new PortalOrderService.PortalOrderPush("o" + System.nanoTime(), dp.getId(), null, "s", s.getShopName(),
+                null, s.getMobileNumber(), null, "SO1", "SO", null, today(), null, null,
+                List.of(new PortalOrderService.PushItem(p.getId(), null, p.getProductName(), 10, bd("115.50"))))).getData();
+        return portalOrders.bill(v.id(), new PortalOrderService.BillRequest(s.getId(), null,
+                List.of(new PortalOrderService.BillLine(portalOrders.get(v.id()).getData().items().get(0).id(), p.getId(), 10)))).getData().invoiceId();
+    }
+
+    @Test
+    void deletingAnSoOrderBillReopensTheOrder() {
+        bill(req(CO, 60, null)); bill(req(SSDP, 50, null));
+        Shop s = newShop();
+        Long inv = web(() -> billSoOrder(s));
+        stock(40, 10, 40);
+        web(() -> invoices.deleteInvoice(inv));
+        stock(40, 10, 50);
+        var o = web(() -> portalOrders.listForCurrentUser("ACCEPTED").getData().stream()
+                .filter(x -> s.getShopName().equals(x.shopName())).findFirst().orElseThrow());
+        assertNull(o.invoiceId());
+        assertNotNull(web(() -> portalOrders.bill(o.id(), new PortalOrderService.BillRequest(s.getId(), null,
+                List.of(new PortalOrderService.BillLine(o.items().get(0).id(), p.getId(), 10)))).getData().invoiceId()));
+    }
+
+    @Test
+    void wrongBillsAreRefused() {
+        InvoiceRequest none = req(CO, 1, null); none.setItems(null); none.setTotalAmount(bd("99999"));
+        assertThrows(BadRequestException.class, () -> bill(none));
+        InvoiceRequest future = req(CO, 1, null); future.setInvoiceDate(today().plusDays(1));
+        assertThrows(BadRequestException.class, () -> bill(future));
+        InvoiceRequest noProduct = req(CO, 1, null); noProduct.getItems().get(0).setProductId(null);
+        assertThrows(BadRequestException.class, () -> bill(noProduct));
+        assertThrows(BadRequestException.class, () -> bill(req(SSDP, 1, null)));   // SS has no stock
+        bill(req(CO, 10, null));
+        assertThrows(BadRequestException.class, () -> bill(req(SSDP, 10, 11)));    // free piece needs stock too
+        InvoiceResponse b = bill(req(SSDP, 5, null));
+        assertThrows(BadRequestException.class, () -> web(() -> invoices.updateInvoiceStatus(b.getId(), "CANCELLED")));
+        InvoiceRequest other = req(SSDP, 5, null); other.setDistributorId(newDp(null).getId());
+        assertThrows(BadRequestException.class, () -> web(() -> invoices.updateInvoice(b.getId(), other)));
+        stock(90, 5, 5);
+    }
+
+    @Test
+    void deletedNumberIsNotGivenAgain() {
+        InvoiceResponse a = bill(req(CO, 1, null));
+        web(() -> invoices.deleteInvoice(a.getId()));
+        assertNotEquals(a.getInvoiceNumber(), bill(req(CO, 1, null)).getInvoiceNumber());
+    }
+
+    @Test
+    void billsAtTheSameMomentAllGetTheirOwnNumberAndNeverOversell() throws Exception {
+        bill(req(CO, 50, null));
+        int n = 8;
+        ExecutorService ex = Executors.newFixedThreadPool(n);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<String>> f = new ArrayList<>();
+        for (int i = 0; i < n; i++) f.add(ex.submit(() -> {
+            as("admin", "ADMIN"); go.await();
+            try { return bill(req(SSDP, 10, null)).getInvoiceNumber(); } catch (BadRequestException e) { return null; }
+        }));
+        go.countDown();
+        List<String> numbers = new ArrayList<>();
+        for (Future<String> x : f) { String s = x.get(60, TimeUnit.SECONDS); if (s != null) numbers.add(s); }
+        ex.shutdown();
+        assertEquals(5, numbers.size());
+        assertEquals(5, new HashSet<>(numbers).size());
+        stock(50, 0, 50);
+    }
+}

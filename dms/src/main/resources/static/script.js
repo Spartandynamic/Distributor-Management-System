@@ -2538,7 +2538,7 @@ async function openSoOrderBill(id){
                     <thead><tr><th>Product</th><th class="text-end">Ordered</th><th class="text-end">Bill qty</th></tr></thead>
                     <tbody id="soBillLines">${lines}</tbody>
                 </table>
-                <div class="form-text mb-2">Reduce Bill qty if stock is short; 0 = not billed. Price and GST come from DMS, same as a normal bill.</div>
+                <div class="form-text mb-2">Reduce Bill qty if stock is short; 0 = not billed. Price comes from DMS. The shop price is the final price, no GST is added on top.</div>
                 <label class="form-label">Note (optional, SO will see it)</label>
                 <input type="text" class="form-control" id="soBillNote">
             </div>
@@ -4045,7 +4045,7 @@ function renderInvoicesList(){
     });
 
     document.getElementById("invoicesTableBody").innerHTML = rows.map(inv => `<tr>
-      <td class="fw-600">${escapeHtml(inv.invoiceNumber)}</td><td>${escapeHtml(inv.shopName || "—")}</td><td>${formatDate(inv.invoiceDate)}</td>
+      <td class="fw-600">${escapeHtml(inv.invoiceNumber)}</td><td>${escapeHtml(inv.shopName || inv.distributorName || inv.superStockistName || "—")}</td><td>${formatDate(inv.invoiceDate)}</td>
       <td>${formatCurrency(inv.totalAmount)}</td><td>${statusBadge(inv.paymentStatus)}</td>
       <td class="text-end">
         <button class="action-btn view" data-action="view" data-id="${inv.id}" title="View"><i class="fa-solid fa-eye"></i></button>
@@ -4178,7 +4178,10 @@ document.getElementById("createInvoiceBtn").addEventListener("click", async () =
         }
     }
 
-    document.getElementById("invDate").value = new Date().toISOString().slice(0,10);
+    // Today in India, not UTC (UTC is still "yesterday" until 5:30 AM here).
+    const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    document.getElementById("invDate").value = todayIst;
+    document.getElementById("invDate").max = todayIst;
     document.getElementById("invDiscount").value = 0;
     applyInvoiceLevelFields();
     renderInvoiceItemsTable();
@@ -4271,6 +4274,11 @@ document.getElementById("invSuperStockist").addEventListener("change", () => {
 });
 document.getElementById("cancelInvoiceBtn").addEventListener("click", () => showInvoiceView("invoiceListView"));
 
+// Distributor -> Shop: the shop price is the final price, GST is not added on top.
+function isFinalPriceLevel(){
+    return document.getElementById("invLevel").value === "DISTRIBUTOR_TO_SHOP";
+}
+
 function tierPriceForCurrentLevel(product){
     if (!product) return 0;
     const level = document.getElementById("invLevel").value;
@@ -4281,10 +4289,11 @@ function tierPriceForCurrentLevel(product){
 
 function renderInvoiceItemsTable(){
     const body = document.getElementById("invoiceItemsBody");
+    const finalPrice = isFinalPriceLevel();
     body.innerHTML = currentInvoiceItems.map((item, idx) => {
         const discPct = item.discPct || 0;
         const lineBase = item.qty * item.price * (1 - discPct/100);
-        const total = lineBase * (1 + item.tax/100);
+        const total = lineBase * (1 + (finalPrice ? 0 : item.tax)/100);
         return `<tr>
       <td>
         <select class="form-select form-select-sm" data-idx="${idx}" data-field="productId">
@@ -4292,10 +4301,10 @@ function renderInvoiceItemsTable(){
         </select>
       </td>
       <td><input type="number" min="1" class="form-control form-control-sm" data-idx="${idx}" data-field="qty" value="${item.qty}"></td>
-      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="shippedQty" value="${item.shippedQty ?? item.qty}" title="Quantity actually dispatched — informational, printed on the invoice, doesn't affect pricing"></td>
-      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="price" value="${item.price}"></td>
+      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="shippedQty" value="${item.shippedQty ?? item.qty}" title="Pieces really sent, free pieces included. Stock goes down by this quantity; money is only for the billed quantity."></td>
+      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="price" value="${item.price}" readonly tabindex="-1" title="Price is set by Admin in Products"></td>
       <td><input type="number" min="0" max="100" step="0.01" class="form-control form-control-sm" data-idx="${idx}" data-field="discPct" value="${discPct}"></td>
-      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="tax" value="${item.tax}"></td>
+      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="tax" value="${finalPrice ? 0 : item.tax}" readonly tabindex="-1" title="${finalPrice ? "Shop price is final, no GST added on top" : "GST % is set by Admin in Products"}"></td>
       <td class="fw-600">${formatCurrency(total)}</td>
       <td><button class="action-btn delete" data-remove="${idx}"><i class="fa-solid fa-xmark"></i></button></td>
     </tr>`;
@@ -4310,6 +4319,15 @@ function renderInvoiceItemsTable(){
                 currentInvoiceItems[idx].productId = Number(el.value);
                 currentInvoiceItems[idx].price = tierPriceForCurrentLevel(product);
                 currentInvoiceItems[idx].tax = Number(product.gstPercentage) || 0;
+            } else if (field === "qty"){
+                // Shipped follows Billed and keeps any free pieces already
+                // typed (billed 10 + shipped 11, billed changed to 12 -> 13).
+                const it = currentInvoiceItems[idx];
+                const free = Math.max(0, (it.shippedQty ?? it.qty) - it.qty);
+                it.qty = Math.max(1, Math.floor(Number(el.value)) || 1);
+                it.shippedQty = it.qty + free;
+            } else if (field === "shippedQty"){
+                currentInvoiceItems[idx].shippedQty = Math.max(1, Math.floor(Number(el.value)) || 1);
             } else {
                 currentInvoiceItems[idx][field] = Number(el.value);
             }
@@ -4353,7 +4371,7 @@ function computeInvoiceTotals(){
     const discountAmt = currentInvoiceItems.reduce((s,i)=>s+(i.qty*i.price*(i.discPct||0)/100),0);
     // GST is charged on the post-discount line value, matching how the
     // backend (InvoiceService.saveInvoiceItems) actually computes it.
-    const gst = currentInvoiceItems.reduce((s,i)=>{
+    const gst = isFinalPriceLevel() ? 0 : currentInvoiceItems.reduce((s,i)=>{
         const lineBase = i.qty*i.price - (i.qty*i.price*(i.discPct||0)/100);
         return s + (lineBase * i.tax/100);
     },0);
@@ -4368,7 +4386,7 @@ function computeInvoiceTotals(){
 function recalcInvoiceTotals(){
     const t = computeInvoiceTotals();
     document.getElementById("invSubtotal").textContent = formatCurrency(t.sub);
-    document.getElementById("invGst").textContent = formatCurrency(t.gst);
+    document.getElementById("invGst").textContent = isFinalPriceLevel() ? "Final price" : formatCurrency(t.gst);
     document.getElementById("invRoundOffLabel").textContent = t.roundOff < 0 ? "Less: Round Off" : "Add: Round Off";
     document.getElementById("invRoundOff").textContent = (t.roundOff < 0 ? "- " : "+ ") + formatCurrency(Math.abs(t.roundOff));
     document.getElementById("invGrandTotal").textContent = formatCurrency(t.grand);
@@ -4401,7 +4419,6 @@ document.getElementById("saveInvoiceBtn").addEventListener("click", async () => 
     }
 
     const totals = computeInvoiceTotals();
-    const paymentStatus = document.getElementById("invPaymentStatus").value;
     const invoiceDate = document.getElementById("invDate").value;
 
     // Defensive: derive the level from the CURRENT role rather than trusting
@@ -4437,9 +4454,6 @@ document.getElementById("saveInvoiceBtn").addEventListener("click", async () => 
         discountAmount: totals.discountAmt,
         taxAmount: totals.gst,
         totalAmount: totals.grand,
-        paidAmount: paymentStatus === "PAID" ? totals.grand : 0,
-        balanceAmount: paymentStatus === "PAID" ? 0 : totals.grand,
-        paymentStatus,
         remarks: document.getElementById("invPoRefNo").value ? ("PO Ref: " + document.getElementById("invPoRefNo").value) : null,
         items: currentInvoiceItems.map(it => ({
             productId: it.productId,
@@ -4475,7 +4489,8 @@ document.getElementById("saveInvoiceBtn").addEventListener("click", async () => 
     try{
         const res = await apiRequest(ENDPOINTS.invoices, { method:"POST", body: apiPayload });
         const savedNumber = (res && res.data && res.data.invoiceNumber) || "Invoice";
-        showToast("Invoice created", `${savedNumber} has been saved.`, "success");
+        const savedTotal = res && res.data ? ` Total ${formatCurrency(res.data.totalAmount)}.` : "";
+        showToast("Invoice created", `${savedNumber} has been saved.${savedTotal}`, "success");
         showInvoiceView("invoiceListView");
         await loadAndRenderInvoices();
         refreshDashboard();
@@ -4550,7 +4565,20 @@ async function openInvoicePreview(inv){
         // No company-settings record yet (or offline) -- fall back to
         // whatever localStorage had rather than blocking the preview.
     }
-    const shop = STATE.shops.find(s => s.id === inv.shopId);
+    // The bill must carry the party that raised it: RRR's bill shows RRR, a
+    // Distributor's bill shows the Distributor. Company logo, bank and UPI are
+    // only right on the Company's own bills, so others leave them out (money
+    // for an SS bill must not go to the Company's account).
+    const isCompanyBill = inv.invoiceLevel === "COMPANY_TO_SUPER_STOCKIST";
+    if (!isCompanyBill){
+        const s = inv.seller || {};
+        Object.keys(company).forEach(k => { if (k !== "paymentTermsDays") delete company[k]; });
+        company.name = s.name || "--";
+        company.address = s.address;
+        company.phone = s.phone;
+    }
+    company.gst = (inv.seller && inv.seller.gstNumber) || null;
+    const buyer = inv.buyer || {};
     const currentUser = getCurrentUser() || {};
 
     // ---- Header: company + invoice meta ----
@@ -4559,6 +4587,8 @@ async function openInvoicePreview(inv){
     // removed from the DOM for SS/DP -- fall back to the stored logo or a
     // default so invoice preview/PDF keeps working for every role.
     const logoEl = document.getElementById("companyLogoPreview");
+    document.getElementById("pvCompanyLogo").classList.toggle("d-none", !isCompanyBill);
+    document.getElementById("pvCompanyGst").textContent = company.gst ? "GSTIN: " + company.gst : "";
     document.getElementById("pvCompanyLogo").src = company.logo
         || (logoEl ? logoEl.src : "https://api.dicebear.com/7.x/shapes/svg?seed=Brisk");
     document.getElementById("pvCompanyAddress").innerHTML = `<i class="fa-solid fa-location-dot me-1"></i>${escapeHtml(company.address || "--")}`;
@@ -4587,10 +4617,11 @@ async function openInvoicePreview(inv){
     // ---- Bill To / Ship To (same shop -- there's no separate ship-to
     // address concept in the system, so both cards show the same billing
     // party) ----
-    const billName = inv.shopName || inv.distributorName || inv.superStockistName || "--";
-    const billAddress = shop ? [shop.address, shop.city, shop.state, shop.pincode].filter(Boolean).join(", ") : "--";
-    const billContact = (shop && shop.ownerName) || "--";
-    const billPhone = (shop && shop.mobileNumber) || "--";
+    const billName = buyer.name || inv.shopName || inv.distributorName || inv.superStockistName || "--";
+    const billAddress = buyer.address || "--";
+    const billContact = buyer.contactPerson || "--";
+    const billPhone = buyer.phone || "--";
+    document.getElementById("pvShopGst").textContent = buyer.gstNumber ? "GSTIN: " + buyer.gstNumber : "";
     document.getElementById("pvShopName").textContent = billName;
     document.getElementById("pvShopAddress").textContent = billAddress;
     document.getElementById("pvShopContact").textContent = billContact;
@@ -4608,15 +4639,12 @@ async function openInvoicePreview(inv){
     document.getElementById("pvPoRefNo").textContent = (inv.remarks && inv.remarks.startsWith("PO Ref: "))
         ? inv.remarks.replace("PO Ref: ", "") : "--";
     document.getElementById("pvSalesExec").textContent = currentUser.fullName || currentUser.username || "--";
-    document.getElementById("pvPlaceOfSupply").textContent = (shop && shop.state) || "--";
+    document.getElementById("pvPlaceOfSupply").textContent = buyer.state || "--";
 
     // ---- Item table ----
     // MRP and HSN/SAC now come from the real product record (Product.mrp /
     // Product.hsnSacCode, surfaced on each InvoiceItemResponse) instead of
-    // "--" placeholders. There's no separate "goods shipped vs goods
-    // billed" concept in this system (one quantity per line, no partial
-    // shipment tracking) — Qty Shipped and Qty Billed both show that same
-    // quantity, matching the paper invoice layout without inventing data.
+    // "--" placeholders. Qty Shipped = billed + free pieces.
     const items = inv.items || [];
     if (items.length){
         document.getElementById("pvItemsBody").innerHTML = items.map((it, idx) => {
@@ -4627,7 +4655,10 @@ async function openInvoicePreview(inv){
             // Rate/Amount printed here are post-discount, pre-GST (GST is
             // shown once as CGST+SGST at the bottom) — same convention as
             // the paper invoice this mirrors.
-            const amount = lineValue - discountAmt;
+            // totalAmount - gstAmount also holds for shop bills, where the
+            // price already contains the GST.
+            const amount = it.totalAmount != null
+                ? Number(it.totalAmount) - (Number(it.gstAmount) || 0) : lineValue - discountAmt;
             const rate = qty > 0 ? amount / qty : unitPrice;
             const discPct = lineValue > 0 ? (discountAmt / lineValue) * 100 : 0;
             const shippedQty = it.shippedQuantity != null ? it.shippedQuantity : qty;
@@ -4659,7 +4690,8 @@ async function openInvoicePreview(inv){
     // the rounding adjustment shown on its own "Round Off" line so the
     // figures always foot correctly — Add (+) when rounding up, Less (-)
     // when rounding down, same convention as the paper invoice. ----
-    const taxable = Number(inv.subTotal || 0) - Number(inv.discountAmount || 0);
+    // The saved subTotal is already after discount and without GST.
+    const taxable = Number(inv.subTotal || 0);
     const halfTax = Number(inv.taxAmount || 0) / 2;
     // New invoices store an already-rounded totalAmount plus roundOff;
     // older ones stored the raw total, so round it here for display.
@@ -4667,7 +4699,7 @@ async function openInvoicePreview(inv){
     const rawTotal = Number(inv.totalAmount || 0);
     const roundedTotal = hasStoredRoundOff ? rawTotal : Math.round(rawTotal);
     const roundOff = hasStoredRoundOff ? Number(inv.roundOff) : roundedTotal - rawTotal;
-    document.getElementById("pvSubtotal").textContent = formatCurrency(inv.subTotal);
+    document.getElementById("pvSubtotal").textContent = formatCurrency(taxable + Number(inv.discountAmount || 0));
     document.getElementById("pvDiscount").textContent = formatCurrency(inv.discountAmount);
     document.getElementById("pvTaxable").textContent = formatCurrency(taxable);
     document.getElementById("pvCgst").textContent = formatCurrency(halfTax);
@@ -4681,6 +4713,7 @@ async function openInvoicePreview(inv){
         "Rs. " + numberToWordsIndian(roundedTotal) + " Only";
 
     // ---- Bank details + Scan & Pay ----
+    document.getElementById("pvPayBlock").classList.toggle("d-none", !isCompanyBill);
     const bankLines = [];
     if (company.bankName) bankLines.push("Bank Name: " + company.bankName);
     bankLines.push("Account Name: " + (company.name || "Brisk Traders"));

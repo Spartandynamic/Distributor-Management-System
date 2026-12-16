@@ -58,6 +58,13 @@ public class InvoiceService {
     private final ProductPricingService productPricingService;
     private final ProductLedgerService productLedgerService;
     private final CompanySettingsService companySettingsService;
+    private final com.spartan.dms.repository.DocumentCounterRepository documentCounterRepository;
+    private final com.spartan.dms.repository.PortalOrderRepository portalOrderRepository;
+    private final com.spartan.dms.repository.SalesReturnRepository salesReturnRepository;
+    private final jakarta.persistence.EntityManager entityManager;
+
+    public static final String INVOICE_COUNTER = "INVOICE";
+    private static final java.time.ZoneId INDIA = java.time.ZoneId.of("Asia/Kolkata");
 
     @org.springframework.transaction.annotation.Transactional
     public ApiResponse<InvoiceResponse> createInvoice(InvoiceRequest request) {
@@ -71,6 +78,12 @@ public class InvoiceService {
         if (request.getInvoiceDate() == null) {
             throw new BadRequestException("invoiceDate is required");
         }
+        if (request.getInvoiceDate().isAfter(java.time.LocalDate.now(INDIA))) {
+            throw new BadRequestException("Invoice date cannot be in the future");
+        }
+        if (request.getItems() == null || request.getItems().isEmpty()) {
+            throw new BadRequestException("Add at least one product to the bill");
+        }
 
         Invoice invoice = invoiceMapper.toEntity(request);
 
@@ -80,20 +93,13 @@ public class InvoiceService {
         // balanceAmount/paymentStatus — which used to mean a caller could
         // create an invoice with a fabricated total, or even declare it
         // "PAID" with zero real Payment rows behind it. From here on:
-        //   - totalAmount/subTotal/taxAmount are recomputed below from the
-        //     real, server-priced InvoiceItem rows (see saveInvoiceItems()),
-        //     and the client-sent values are discarded entirely, UNLESS the
-        //     caller supplies no items at all (the documented legacy
-        //     header-totals-only path) — in that case there is no line-item
-        //     data to derive a total from, so the client-sent totalAmount is
-        //     kept, but ONLY that field; see the items.isEmpty() branch below.
+        //   - totalAmount/subTotal/taxAmount/discountAmount are recomputed
+        //     below from the real, server-priced InvoiceItem rows (see
+        //     saveInvoiceItems()); the client-sent values are discarded.
         //   - paidAmount/balanceAmount/paymentStatus are ALWAYS forced to
         //     0 / totalAmount / UNPAID here, with no exception. They can
         //     only ever change afterwards through PaymentService (a real
         //     Payment) or SalesReturnService (a real return).
-        BigDecimal clientSuppliedTotal = invoice.getTotalAmount();
-        BigDecimal clientSuppliedSubTotal = invoice.getSubTotal();
-        BigDecimal clientSuppliedTax = invoice.getTaxAmount();
         invoice.setTotalAmount(null);
         invoice.setSubTotal(null);
         invoice.setTaxAmount(null);
@@ -186,27 +192,10 @@ public class InvoiceService {
 
         InvoiceItemTotals totals = saveInvoiceItems(invoice, request.getItems());
 
-        if (totals.hasItems()) {
-            // Real line items were supplied — totalAmount/subTotal/taxAmount
-            // are exactly the sum of what was actually persisted per item,
-            // never the client's header-level values.
-            invoice.setSubTotal(totals.subTotal());
-            invoice.setTaxAmount(totals.taxAmount());
-            invoice.setTotalAmount(totals.totalAmount());
-        } else {
-            // Legacy header-totals-only path (no items[] in the request) —
-            // there is no line-item data to derive a total from, so a
-            // totalAmount must be supplied directly and is trusted (this is
-            // the one documented exception; paidAmount/balanceAmount/
-            // paymentStatus are still never trusted, see below).
-            if (clientSuppliedTotal == null || clientSuppliedTotal.compareTo(BigDecimal.ZERO) < 0) {
-                throw new BadRequestException(
-                        "totalAmount is required and must be zero or greater when no invoice items are supplied");
-            }
-            invoice.setTotalAmount(clientSuppliedTotal);
-            invoice.setSubTotal(clientSuppliedSubTotal != null ? clientSuppliedSubTotal : clientSuppliedTotal);
-            invoice.setTaxAmount(clientSuppliedTax != null ? clientSuppliedTax : BigDecimal.ZERO);
-        }
+        invoice.setSubTotal(totals.subTotal());
+        invoice.setDiscountAmount(totals.discountAmount());
+        invoice.setTaxAmount(totals.taxAmount());
+        invoice.setTotalAmount(totals.totalAmount());
 
         // Round the grand total to the nearest rupee (.50 and above -> up,
         // below .50 -> down) and keep the difference as roundOff, so
@@ -234,9 +223,7 @@ public class InvoiceService {
 
     // Persists the real per-product line items for an invoice (product,
     // qty, unit price, discount, GST%, computed GST amount, line total).
-    // Called once right after the invoice header itself is saved. A blank
-    // or missing items list is a no-op -- older callers / invoice levels
-    // that only send header totals keep working exactly as before.
+    // Called once right after the invoice header itself is saved.
     /**
      * Server-authoritative price lookup for the 3-tier chain — the client
      * never gets to supply or influence unitPrice. This is what actually
@@ -282,50 +269,44 @@ public class InvoiceService {
         return price;
     }
 
-    // BUG-C1 fix: the sums that become the invoice's actual header totals.
-    // hasItems() is false only when the caller supplied no valid items at
-    // all, which is what tells createInvoice() to fall back to the legacy
-    // header-totals-only path instead of treating an empty sum as "the
-    // total really is zero".
-    private record InvoiceItemTotals(boolean hasItems, BigDecimal subTotal, BigDecimal taxAmount, BigDecimal totalAmount) {
-        static InvoiceItemTotals empty() {
-            return new InvoiceItemTotals(false, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        }
-    }
+    // The sums that become the invoice's actual header totals. subTotal is
+    // after discount and without GST.
+    private record InvoiceItemTotals(BigDecimal subTotal, BigDecimal discountAmount,
+                                     BigDecimal taxAmount, BigDecimal totalAmount) {}
 
     private InvoiceItemTotals saveInvoiceItems(Invoice invoice, List<InvoiceRequest.InvoiceItemRequest> items) {
-        if (items == null || items.isEmpty()) {
-            return InvoiceItemTotals.empty();
-        }
 
         BigDecimal sumSubTotal = BigDecimal.ZERO;
+        BigDecimal sumDiscount = BigDecimal.ZERO;
         BigDecimal sumTax = BigDecimal.ZERO;
         BigDecimal sumTotal = BigDecimal.ZERO;
-        boolean any = false;
 
         for (InvoiceRequest.InvoiceItemRequest itemReq : items) {
             if (itemReq.getProductId() == null || itemReq.getQuantity() == null) {
-                continue;
+                throw new BadRequestException("Every bill line needs a product and a quantity");
             }
             // ---- BUG-H6 fix: server-side validation, never rely on the
-            // frontend alone. quantity/discount/gst are the only item
-            // fields a client actually controls (unitPrice is always
-            // server-resolved via resolveTierPrice(), never client input).
+            // frontend alone. billed/shipped quantity and discount are the
+            // only item fields a client controls. Price and GST% always
+            // come from the product (resolveTierPrice() / gstPercentage).
             if (itemReq.getQuantity() <= 0) {
                 throw new BadRequestException("Quantity must be greater than zero for product " + itemReq.getProductId());
             }
             com.spartan.dms.entity.Product product = productRepository.findById(itemReq.getProductId())
                     .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + itemReq.getProductId()));
 
+            // Shipped = billed + free pieces. This is what leaves the godown.
+            int shipped = itemReq.getShippedQuantity() != null ? itemReq.getShippedQuantity() : itemReq.getQuantity();
+            if (shipped <= 0) {
+                throw new BadRequestException("Shipped quantity must be greater than zero for " + product.getProductName());
+            }
+
             java.math.BigDecimal unitPrice = resolveTierPrice(product, invoice);
             java.math.BigDecimal discount = itemReq.getDiscountAmount() != null ? itemReq.getDiscountAmount() : java.math.BigDecimal.ZERO;
-            java.math.BigDecimal gstPct = itemReq.getGstPercentage() != null ? itemReq.getGstPercentage() : java.math.BigDecimal.ZERO;
+            java.math.BigDecimal gstPct = product.getGstPercentage() != null ? product.getGstPercentage() : java.math.BigDecimal.ZERO;
 
             if (discount.compareTo(BigDecimal.ZERO) < 0) {
                 throw new BadRequestException("Discount cannot be negative for product " + itemReq.getProductId());
-            }
-            if (gstPct.compareTo(BigDecimal.ZERO) < 0) {
-                throw new BadRequestException("GST percentage cannot be negative for product " + itemReq.getProductId());
             }
 
             java.math.BigDecimal qty = java.math.BigDecimal.valueOf(itemReq.getQuantity());
@@ -335,21 +316,38 @@ public class InvoiceService {
                         + lineValue + ") for product " + itemReq.getProductId());
             }
             java.math.BigDecimal lineBase = lineValue.subtract(discount);
-            java.math.BigDecimal gstAmount = lineBase.multiply(gstPct).divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
-            java.math.BigDecimal totalAmount = lineBase.add(gstAmount);
+            java.math.BigDecimal gstAmount;
+            java.math.BigDecimal totalAmount;
+            if (invoice.getInvoiceLevel() == InvoiceLevel.DISTRIBUTOR_TO_SHOP) {
+                // The shop price is the FINAL price: nothing is added on top.
+                // If the Distributor has a GST number, the GST already inside
+                // that price is shown separately; otherwise no GST is shown.
+                String dpGst = invoice.getDistributor() != null ? invoice.getDistributor().getGstNumber() : null;
+                if (dpGst == null || dpGst.isBlank()) {
+                    gstPct = BigDecimal.ZERO;
+                }
+                totalAmount = lineBase.setScale(2, java.math.RoundingMode.HALF_UP);
+                gstAmount = totalAmount.multiply(gstPct)
+                        .divide(BigDecimal.valueOf(100).add(gstPct), 2, java.math.RoundingMode.HALF_UP);
+                lineBase = totalAmount.subtract(gstAmount);
+            } else {
+                // Company -> SS and SS -> DP prices are without GST: add it.
+                gstAmount = lineBase.multiply(gstPct).divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+                totalAmount = lineBase.add(gstAmount);
+            }
 
             // Draw stock from whichever pool actually holds it at this
             // invoice's level (Company root / the issuing Super Stockist's
             // warehouse / the issuing Distributor's warehouse), and credit
             // the receiving party's warehouse when goods are moving further
             // down the chain. See applyStockForInvoiceLine() below.
-            applyStockForInvoiceLine(invoice, product, itemReq.getQuantity(), qty, unitPrice);
+            applyStockForInvoiceLine(invoice, product, shipped, java.math.BigDecimal.valueOf(shipped), unitPrice);
 
             com.spartan.dms.entity.InvoiceItem item = com.spartan.dms.entity.InvoiceItem.builder()
                     .invoice(invoice)
                     .product(product)
                     .quantity(itemReq.getQuantity())
-                    .shippedQuantity(itemReq.getShippedQuantity() != null ? itemReq.getShippedQuantity() : itemReq.getQuantity())
+                    .shippedQuantity(shipped)
                     .unitPrice(unitPrice)
                     .discountAmount(discount)
                     .gstPercentage(gstPct)
@@ -360,11 +358,11 @@ public class InvoiceService {
 
             sumSubTotal = sumSubTotal.add(lineBase);
             sumTax = sumTax.add(gstAmount);
+            sumDiscount = sumDiscount.add(discount);
             sumTotal = sumTotal.add(totalAmount);
-            any = true;
         }
 
-        return any ? new InvoiceItemTotals(true, sumSubTotal, sumTax, sumTotal) : InvoiceItemTotals.empty();
+        return new InvoiceItemTotals(sumSubTotal, sumDiscount, sumTax, sumTotal);
     }
 
     /**
@@ -405,6 +403,9 @@ public class InvoiceService {
 
         switch (invoice.getInvoiceLevel()) {
             case COMPANY_TO_SUPER_STOCKIST -> {
+                // Lock the product row and re-read its latest stock.
+                productRepository.flush();
+                entityManager.refresh(product, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
                 int available = product.getStockQuantity() != null ? product.getStockQuantity() : 0;
                 if (qtyInt > available) {
                     throw new BadRequestException("Insufficient Company stock for " + product.getProductName()
@@ -449,7 +450,7 @@ public class InvoiceService {
             case SUPER_STOCKIST_TO_DISTRIBUTOR -> {
                 com.spartan.dms.entity.SuperStockist ss = invoice.getSuperStockist();
                 com.spartan.dms.entity.Warehouse ssWarehouse = warehouseRepository
-                        .findBySuperStockistIdAndProductId(ss.getId(), product.getId())
+                        .lockForSuperStockist(ss.getId(), product.getId())
                         .orElseThrow(() -> new BadRequestException(
                                 "No stock recorded in " + ss.getSuperStockistName() + "'s warehouse for " + product.getProductName()));
                 if (ssWarehouse.getQuantity() < qtyInt) {
@@ -484,7 +485,7 @@ public class InvoiceService {
                 // stock is checked/drawn down, with a single OUT entry.
                 com.spartan.dms.entity.Distributor distributor = invoice.getDistributor();
                 com.spartan.dms.entity.Warehouse distWarehouse = warehouseRepository
-                        .findByDistributorIdAndProductId(distributor.getId(), product.getId())
+                        .lockForDistributor(distributor.getId(), product.getId())
                         .orElseThrow(() -> new BadRequestException(
                                 "No stock recorded in your warehouse for " + product.getProductName()));
                 if (distWarehouse.getQuantity() < qtyInt) {
@@ -516,7 +517,7 @@ public class InvoiceService {
                                   com.spartan.dms.entity.Product product, int qtyInt) {
         com.spartan.dms.entity.Warehouse warehouse;
         if (ownerType == com.spartan.dms.enums.OwnerType.SUPER_STOCKIST) {
-            warehouse = warehouseRepository.findBySuperStockistIdAndProductId(superStockist.getId(), product.getId())
+            warehouse = warehouseRepository.lockForSuperStockist(superStockist.getId(), product.getId())
                     .orElseGet(() -> com.spartan.dms.entity.Warehouse.builder()
                             .ownerType(ownerType)
                             .superStockist(superStockist)
@@ -524,7 +525,7 @@ public class InvoiceService {
                             .quantity(0)
                             .build());
         } else {
-            warehouse = warehouseRepository.findByDistributorIdAndProductId(distributor.getId(), product.getId())
+            warehouse = warehouseRepository.lockForDistributor(distributor.getId(), product.getId())
                     .orElseGet(() -> com.spartan.dms.entity.Warehouse.builder()
                             .ownerType(ownerType)
                             .distributor(distributor)
@@ -631,8 +632,8 @@ public class InvoiceService {
                                         com.spartan.dms.entity.Distributor distributor,
                                         com.spartan.dms.entity.Product product, int qtyInt, String remark) {
         java.util.Optional<com.spartan.dms.entity.Warehouse> found = ownerType == com.spartan.dms.enums.OwnerType.SUPER_STOCKIST
-                ? warehouseRepository.findBySuperStockistIdAndProductId(superStockist.getId(), product.getId())
-                : warehouseRepository.findByDistributorIdAndProductId(distributor.getId(), product.getId());
+                ? warehouseRepository.lockForSuperStockist(superStockist.getId(), product.getId())
+                : warehouseRepository.lockForDistributor(distributor.getId(), product.getId());
         if (found.isEmpty()) {
             // Nothing to debit -- the credited stock was already fully
             // consumed/transferred away and its Warehouse row is gone.
@@ -663,6 +664,7 @@ public class InvoiceService {
     private InvoiceResponse attachItems(InvoiceResponse response, Long invoiceId) {
         List<com.spartan.dms.entity.InvoiceItem> items = invoiceItemRepository.findByInvoiceIdWithProduct(invoiceId);
         response.setItems(items.stream().map(this::toItemResponse).collect(Collectors.toList()));
+        invoiceRepository.findById(invoiceId).ifPresent(i -> attachParties(response, i));
         return response;
     }
 
@@ -696,8 +698,45 @@ public class InvoiceService {
             // An invoice with no line items must still come back with an
             // empty list, not null -- the frontend iterates this directly.
             response.setItems(itemsByInvoice.getOrDefault(invoice.getId(), java.util.Collections.emptyList()));
+            attachParties(response, invoice);
             return response;
         }).collect(Collectors.toList());
+    }
+
+    /** Fills seller/buyer, so every screen prints the party that really raised the bill. */
+    private void attachParties(InvoiceResponse response, Invoice invoice) {
+        SuperStockist ss = invoice.getSuperStockist();
+        Distributor d = invoice.getDistributor();
+        InvoiceResponse.Party ssParty = ss == null ? null : party(superStockistParty(ss), ss.getContactPerson(), ss.getState());
+        InvoiceResponse.Party dpParty = d == null ? null : party(distributorParty(d), d.getContactPerson(), d.getState());
+        switch (invoice.getInvoiceLevel()) {
+            case COMPANY_TO_SUPER_STOCKIST -> {
+                com.spartan.dms.entity.CompanySettings c = companySettingsService.getOrCreate();
+                response.setSeller(new InvoiceResponse.Party(c.getCompanyName(), null,
+                        joinAddress(c.getAddress(), cityStatePin(c.getCity(), c.getState(), c.getPincode())),
+                        c.getPhone(), c.getGstNumber(), c.getState()));
+                response.setBuyer(ssParty);
+            }
+            case SUPER_STOCKIST_TO_DISTRIBUTOR -> {
+                response.setSeller(ssParty);
+                response.setBuyer(dpParty);
+            }
+            default -> {
+                Shop sh = invoice.getShop();
+                response.setSeller(dpParty);
+                response.setBuyer(sh == null ? null : party(shopParty(sh), sh.getOwnerName(), sh.getState()));
+            }
+        }
+    }
+
+    private InvoiceResponse.Party party(PdfGenerator.InvoiceParty p, String contact, String state) {
+        return new InvoiceResponse.Party(p.name(), contact, joinAddress(p.address(), p.cityStatePin()),
+                p.phone(), p.gstin(), state);
+    }
+
+    private static String joinAddress(String address, String cityStatePin) {
+        if (address == null || address.isBlank()) return cityStatePin;
+        return cityStatePin == null ? address : address + ", " + cityStatePin;
     }
 
     private InvoiceResponse.InvoiceItemResponse toItemResponse(com.spartan.dms.entity.InvoiceItem ii) {
@@ -746,6 +785,13 @@ public class InvoiceService {
                 .build();
     }
 
+    private static void assertSameParty(String what, Long requestedId, com.spartan.dms.entity.BaseEntity current) {
+        if (requestedId != null && (current == null || !requestedId.equals(current.getId()))) {
+            throw new BadRequestException("The " + what
+                    + " on a saved bill cannot be changed. Delete the bill and make a new one.");
+        }
+    }
+
     public ApiResponse<InvoiceResponse> updateInvoice(Long id, InvoiceRequest request) {
 
         if (!securityUtils.isAdmin()) {
@@ -754,6 +800,12 @@ public class InvoiceService {
 
         Invoice invoice = invoiceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
+
+        // Stock already moved between the parties on this bill, so they can't
+        // be swapped afterwards: that would leave the goods with the old party.
+        assertSameParty("Super Stockist", request.getSuperStockistId(), invoice.getSuperStockist());
+        assertSameParty("Distributor", request.getDistributorId(), invoice.getDistributor());
+        assertSameParty("Shop", request.getShopId(), invoice.getShop());
 
         // BUG-C1 fix (update path): PUT /invoices/{id} is meant for
         // correcting header details (party, date, remarks) — it must not
@@ -826,6 +878,24 @@ public class InvoiceService {
         Invoice invoice = invoiceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found"));
 
+        if (!salesReturnRepository.findByInvoiceId(id).isEmpty()) {
+            throw new BadRequestException("This bill has a sales return recorded against it and cannot be deleted");
+        }
+
+        // A bill made from an SO order: the order goes back to ACCEPTED, so
+        // the Distributor can bill it again correctly.
+        for (com.spartan.dms.entity.PortalOrder order : portalOrderRepository.findByInvoiceId(id)) {
+            order.setInvoice(null);
+            order.setBilledAmount(null);
+            order.setBilledAt(null);
+            order.setDeliveredAt(null);
+            order.setClosedAt(null);
+            order.setStatus(com.spartan.dms.enums.PortalOrderStatus.ACCEPTED);
+            order.getItems().forEach(it -> it.setBilledQuantity(null));
+            portalOrderRepository.save(order);
+        }
+        portalOrderRepository.flush();
+
         // InvoiceItem.invoice_id and Payment.invoice_id are both NOT NULL
         // with no DB-level cascade — deleting the invoice first throws an
         // FK violation whenever it has line items or recorded payments.
@@ -839,7 +909,9 @@ public class InvoiceService {
         for (com.spartan.dms.entity.InvoiceItem item : invoiceItems) {
             com.spartan.dms.entity.Product product = item.getProduct();
             if (product != null) {
-                reverseStockForInvoiceLine(invoice, product, item.getQuantity(), item.getUnitPrice());
+                // Stock moved by the shipped quantity, so it goes back by it too.
+                int moved = item.getShippedQuantity() != null ? item.getShippedQuantity() : item.getQuantity();
+                reverseStockForInvoiceLine(invoice, product, moved, item.getUnitPrice());
             }
         }
         stockMovementRepository.deleteAll(
@@ -853,6 +925,9 @@ public class InvoiceService {
         paymentRepository.deleteAll(payments);
 
         invoiceRepository.delete(invoice);
+
+        auditLogService.log("DELETE", "INVOICE", id,
+                "Deleted invoice " + invoice.getInvoiceNumber() + " of " + invoice.getTotalAmount());
 
         return ApiResponse.<String>builder()
                 .success(true)
@@ -919,6 +994,12 @@ public class InvoiceService {
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new BadRequestException("Invalid invoice status: " + status
                     + ". Must be one of " + java.util.Arrays.toString(com.spartan.dms.enums.InvoiceStatus.values()));
+        }
+
+        if (parsedStatus == com.spartan.dms.enums.InvoiceStatus.CANCELLED) {
+            // Only marking it CANCELLED would leave the stock moved and the
+            // bill still payable. Delete puts everything back.
+            throw new BadRequestException("Delete the bill instead of cancelling it, so that its stock is returned");
         }
 
         invoice.setInvoiceStatus(parsedStatus.name());
@@ -1005,6 +1086,7 @@ public class InvoiceService {
                     product != null ? product.getHsnSacCode() : null,
                     product != null ? product.getMrp() : null,
                     item.getQuantity(),
+                    item.getShippedQuantity(),
                     product != null ? product.getUnit() : null,
                     rate,
                     discPercent,
@@ -1188,19 +1270,15 @@ public class InvoiceService {
      * shop). Never NPEs on a null distributor/superStockist now that both
      * are legitimately null depending on invoiceLevel.
      */
-    // Generates INV-<n> against the true global count, retrying past any
-    // collision (covers the rare race where two invoices are created in
-    // the same instant, plus any gap left by manually-imported numbers).
+    // Next INV-<n>. The counter row stays locked until this bill is saved, so
+    // bills made at the same moment queue up instead of colliding.
     private String generateUniqueInvoiceNumber() {
-        long next = invoiceRepository.count() + 1;
-        String candidate = "INV-" + (1000 + next);
-        int guard = 0;
-        while (invoiceRepository.existsByInvoiceNumber(candidate) && guard < 1000) {
-            next++;
-            candidate = "INV-" + (1000 + next);
-            guard++;
-        }
-        return candidate;
+        com.spartan.dms.entity.DocumentCounter counter = documentCounterRepository.lockByName(INVOICE_COUNTER)
+                .orElseGet(() -> new com.spartan.dms.entity.DocumentCounter(INVOICE_COUNTER,
+                        Math.max(1000L, documentCounterRepository.highestInvoiceNumber())));
+        counter.setLastValue(counter.getLastValue() + 1);
+        documentCounterRepository.save(counter);
+        return "INV-" + counter.getLastValue();
     }
 
     private void assertInvoiceAccess(Invoice invoice) {

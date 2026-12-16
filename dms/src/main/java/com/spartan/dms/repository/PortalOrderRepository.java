@@ -18,6 +18,8 @@ public interface PortalOrderRepository extends JpaRepository<PortalOrder, Long> 
 
     List<PortalOrder> findAllByOrderByIdDesc();
 
+    List<PortalOrder> findByInvoiceId(Long invoiceId);
+
     List<PortalOrder> findByPortalOrderIdIn(Collection<String> portalOrderIds);
 
     // Portal sync: indha time ku apram maarina orders. Bill/payment maarinaalum
