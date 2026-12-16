@@ -39,6 +39,13 @@ class BillingFlowProbeTest {
     @Autowired WarehouseRepository wh;
     @Autowired InvoiceRepository invoiceRepo;
 
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
+
+    /** One web request: a session stays open for the whole call, as open-in-view does on the site. */
+    <T> T web(Callable<T> c) {
+        return tx.execute(x -> { try { return c.call(); } catch (RuntimeException e) { throw e; } catch (Exception e) { throw new RuntimeException(e); } });
+    }
+
     SuperStockist ss;
     Distributor dp;
     static int n = 0;
@@ -116,7 +123,7 @@ class BillingFlowProbeTest {
         ss();
         out("01 SS->DP 20 by SS login: " + tot(invoices.createInvoice(req("SUPER_STOCKIST_TO_DISTRIBUTOR", p, 20)).getData()) + " | " + st(p));
         dp();
-        out("01 DP sees bill in Bills To Me: " + invoices.getInvoicesBilledToMe().getData().size());
+        out("01 DP sees bill in Bills To Me: " + web(() -> invoices.getInvoicesBilledToMe().getData().size()));
     }
 
     @Test
@@ -170,7 +177,7 @@ class BillingFlowProbeTest {
         out("06 payment on a cancelled bill: " + attempt(() -> payments.createPayment(pr).getMessage()));
         dp();
         out("06 cancelled bill still in DP Bills To Me: "
-                + invoices.getInvoicesBilledToMe().getData().stream().anyMatch(i -> i.getId().equals(x.getId())));
+                + web(() -> invoices.getInvoicesBilledToMe().getData().stream().anyMatch(i -> i.getId().equals(x.getId()))));
     }
 
     @Test
@@ -194,7 +201,7 @@ class BillingFlowProbeTest {
         Distributor o = dps.save(other);
         InvoiceRequest r = req("SUPER_STOCKIST_TO_DISTRIBUTOR", p, 20);
         r.setDistributorId(o.getId());
-        out("08 edit bill to another DP: " + attempt(() -> invoices.updateInvoice(x.getId(), r).getData().getDistributorName())
+        out("08 edit bill to another DP: " + attempt(() -> web(() -> invoices.updateInvoice(x.getId(), r).getData().getDistributorName()))
                 + " | old DP stock=" + dpQty(p) + " new DP stock="
                 + wh.findByDistributorIdAndProductId(o.getId(), p.getId()).map(Warehouse::getQuantity).orElse(0));
     }
@@ -225,16 +232,16 @@ class BillingFlowProbeTest {
         InvoiceRequest direct = req("DISTRIBUTOR_TO_SHOP", p, 10);
         direct.setDistributorId(dp.getId()); direct.setShopId(s.getId());
         out("11 DP normal bill 10 pcs: " + tot(invoices.createInvoice(direct).getData()));
-        var v = portalOrders.receiveFromPortal(new PortalOrderService.PortalOrderPush("qa" + System.nanoTime(), dp.getId(), null, "qs", s.getShopName(), null,
+        var v = web(() -> portalOrders.receiveFromPortal(new PortalOrderService.PortalOrderPush("qa" + System.nanoTime(), dp.getId(), null, "qs", s.getShopName(), null,
                 s.getMobileNumber(), null, "SO1", "QA SO", null, LocalDate.now(), null, null,
-                List.of(new PortalOrderService.PushItem(p.getId(), null, p.getProductName(), 10, bd("115.50"))))).getData();
-        out("11 same 10 pcs billed from SO Orders: " + attempt(() -> {
-            var b = portalOrders.bill(v.id(), new PortalOrderService.BillRequest(s.getId(), null,
-                    List.of(new PortalOrderService.BillLine(v.items().get(0).id(), p.getId(), 10)))).getData();
-            InvoiceResponse i = invoices.getInvoiceById(b.invoiceId()).getData();
-            String del = attempt(() -> invoices.deleteInvoice(i.getId()).getMessage());
-            return tot(i) + " | admin deletes that bill: " + del;
-        }));
+                List.of(new PortalOrderService.PushItem(p.getId(), null, p.getProductName(), 10, bd("115.50"))))).getData());
+        Long inv = web(() -> portalOrders.bill(v.id(), new PortalOrderService.BillRequest(s.getId(), null,
+                List.of(new PortalOrderService.BillLine(v.items().get(0).id(), p.getId(), 10)))).getData().invoiceId());
+        out("11 same 10 pcs billed from SO Orders: " + tot(web(() -> invoices.getInvoiceById(inv).getData())));
+        out("11 admin cancels that bill: " + attempt(() -> web(() -> invoices.updateInvoiceStatus(inv, "CANCELLED").getMessage()))
+                + " | SO order is now " + web(() -> portalOrders.get(v.id()).getData().status()) + " | dp stock " + dpQty(p));
+        out("11 admin deletes that bill: " + attempt(() -> web(() -> invoices.deleteInvoice(inv).getMessage()))
+                + " | dp stock " + dpQty(p));
     }
 
     @Test
@@ -292,13 +299,13 @@ class BillingFlowProbeTest {
         Product p = product(100);
         invoices.createInvoice(req("COMPANY_TO_SUPER_STOCKIST", p, 50));
         InvoiceResponse x = invoices.createInvoice(req("SUPER_STOCKIST_TO_DISTRIBUTOR", p, 10)).getData();
-        out("15 server PDF: " + attempt(() -> invoices.generateInvoicePdfBytes(x.getId()).length + " bytes"));
+        out("15 server PDF: " + attempt(() -> web(() -> invoices.generateInvoicePdfBytes(x.getId()).length + " bytes")));
         ss();
         PaymentRequest pr = new PaymentRequest();
         pr.setInvoiceId(x.getId()); pr.setDistributorId(dp.getId()); pr.setSuperStockistId(ss.getId());
         pr.setAmount(x.getTotalAmount()); pr.setPaymentMethod("CASH"); pr.setPaymentDate(LocalDate.now());
         out("15 SS records full payment: " + attempt(() -> payments.createPayment(pr).getMessage()) + " -> "
-                + attempt(() -> tot(invoices.getInvoiceById(x.getId()).getData())));
+                + attempt(() -> web(() -> tot(invoices.getInvoiceById(x.getId()).getData()))));
         out("15 pay again: " + attempt(() -> payments.createPayment(pr).getMessage()));
     }
 }
