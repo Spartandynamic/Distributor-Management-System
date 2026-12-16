@@ -38,6 +38,14 @@ public class WarehouseController {
         return ResponseEntity.ok(warehouseService.getSuperStockistWarehouse(id));
     }
 
+    // Stock a Super Stockist already holds, entered without a bill.
+    @PreAuthorize("hasRole('ADMIN')")
+    @PutMapping("/super-stockist/{id}/stock-count")
+    public ResponseEntity<ApiResponse<List<WarehouseResponse>>> saveSuperStockistStockCount(
+            @PathVariable Long id, @RequestBody com.spartan.dms.dto.StockCountRequest request) {
+        return ResponseEntity.ok(warehouseService.saveSuperStockistStockCount(id, request));
+    }
+
     @PreAuthorize("hasRole('ADMIN') or hasRole('SUPER_STOCKIST') or hasRole('DISTRIBUTOR')")
     @GetMapping("/distributor/{id}")
     public ResponseEntity<ApiResponse<List<WarehouseResponse>>> getDistributorWarehouse(
