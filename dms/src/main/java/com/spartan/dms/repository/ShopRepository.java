@@ -14,6 +14,9 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
     // Portal order -> DMS shop match (mobile number unique).
     java.util.Optional<Shop> findFirstByMobileNumber(String mobileNumber);
 
+    // Portal shop id is kept in remarks: "From staff portal shop list (<id>, SO ...)".
+    List<Shop> findByRemarksContaining(String text);
+
     boolean existsByMobileNumber(String mobileNumber);
 
     boolean existsByEmail(String email);
