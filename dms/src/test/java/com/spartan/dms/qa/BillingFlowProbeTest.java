@@ -47,7 +47,8 @@ class BillingFlowProbeTest {
 
     void as(String username, String role) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                username, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                org.springframework.security.core.userdetails.User.withUsername(username).password("x").roles(role).build(),
+                null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
     void admin() { as("admin", "ADMIN"); }
     void ss() { as("superstockist", "SUPER_STOCKIST"); }
