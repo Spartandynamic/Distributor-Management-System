@@ -38,6 +38,7 @@ class BillingRulesIT {
     @Autowired ShopRepository shops;
     @Autowired WarehouseRepository wh;
     @Autowired TransactionTemplate tx;
+    @Autowired WarehouseService warehouse;
 
     SuperStockist ss;
     Distributor dp;
@@ -201,6 +202,26 @@ class BillingRulesIT {
         InvoiceRequest other = req(SSDP, 5, null); other.setDistributorId(newDp(null).getId());
         assertThrows(BadRequestException.class, () -> web(() -> invoices.updateInvoice(b.getId(), other)));
         stock(90, 5, 5);
+    }
+
+    /** Stock a Super Stockist already has: entered without a bill, Company stock untouched, then billable. */
+    @Test
+    void existingSuperStockistStockIsEnteredWithoutABill() {
+        long bills = web(() -> (long) invoices.getAllInvoices().getData().size());
+        count(40, 0); stock(100, 40, 0);
+        count(25, 40); stock(100, 25, 0);
+        assertThrows(BadRequestException.class, () -> count(99, 40));    // stock moved since the form was opened
+        assertThrows(BadRequestException.class, () -> count(-1, 25));
+        as("superstockist", "SUPER_STOCKIST");
+        assertThrows(RuntimeException.class, () -> count(500, 25));
+        stock(100, 25, 0);
+        assertEquals(bills, web(() -> { as("admin", "ADMIN"); return (long) invoices.getAllInvoices().getData().size(); }));
+        bill(req(SSDP, 10, null));
+        stock(100, 15, 10);
+    }
+    void count(int qty, int before) {
+        web(() -> warehouse.saveSuperStockistStockCount(ss.getId(), new StockCountRequest(
+                List.of(new StockCountRequest.Line(p.getId(), qty, before)))));
     }
 
     @Test

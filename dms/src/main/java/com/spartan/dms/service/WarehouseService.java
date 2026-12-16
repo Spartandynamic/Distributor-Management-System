@@ -26,6 +26,88 @@ public class WarehouseService {
     private final com.spartan.dms.repository.ProductDistributorPriceRepository productDistributorPriceRepository;
     private final com.spartan.dms.repository.ProductSuperStockistPriceRepository productSuperStockistPriceRepository;
     private final SecurityUtils securityUtils;
+    private final com.spartan.dms.repository.SuperStockistRepository superStockistRepository;
+    private final ProductLedgerService productLedgerService;
+    private final AuditLogService auditLogService;
+
+    /**
+     * Sets what a Super Stockist really has on hand. No bill is made, no money
+     * is owed and Company stock is not touched; the difference is written to
+     * the Product Ledger and the Audit Log.
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public ApiResponse<List<WarehouseResponse>> saveSuperStockistStockCount(
+            Long superStockistId, com.spartan.dms.dto.StockCountRequest request) {
+
+        if (!securityUtils.isAdmin()) {
+            throw new com.spartan.dms.exception.ForbiddenException("Only an admin can enter Super Stockist stock");
+        }
+        var superStockist = superStockistRepository.findById(superStockistId)
+                .orElseThrow(() -> new com.spartan.dms.exception.ResourceNotFoundException("Super Stockist not found"));
+        if (request.items() == null || request.items().isEmpty()) {
+            throw new com.spartan.dms.exception.BadRequestException("Enter the stock of at least one product");
+        }
+
+        String actor = securityUtils.getCurrentUser().getUsername();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        int changed = 0;
+        // Always lock in the same order as other saves of this screen.
+        for (var line : request.items().stream()
+                .sorted(java.util.Comparator.comparing(l -> l.productId() == null ? 0L : l.productId())).toList()) {
+            if (line.productId() == null || line.quantity() == null || line.quantity() < 0) {
+                throw new com.spartan.dms.exception.BadRequestException("Stock must be 0 or more for every product");
+            }
+            var product = productRepository.findById(line.productId())
+                    .orElseThrow(() -> new com.spartan.dms.exception.ResourceNotFoundException(
+                            "Product not found: " + line.productId()));
+            if (!seen.add(line.productId())) {
+                throw new com.spartan.dms.exception.BadRequestException(product.getProductName() + " is entered twice");
+            }
+
+            Warehouse row = warehouseRepository.lockForSuperStockist(superStockistId, product.getId())
+                    .orElseGet(() -> Warehouse.builder()
+                            .ownerType(com.spartan.dms.enums.OwnerType.SUPER_STOCKIST)
+                            .superStockist(superStockist).product(product).quantity(0).build());
+            int before = row.getQuantity();
+            if (line.previousQuantity() != null && line.previousQuantity() != before) {
+                throw new com.spartan.dms.exception.BadRequestException("Stock of " + product.getProductName()
+                        + " changed to " + before + " while this form was open. Open it again and re-check.");
+            }
+            int diff = line.quantity() - before;
+            if (diff == 0) {
+                continue;
+            }
+            boolean firstEntry = row.getId() == null;
+            row.setQuantity(line.quantity());
+            warehouseRepository.save(row);
+
+            ProductLedgerService.LedgerBuilder entry = new ProductLedgerService.LedgerBuilder();
+            entry.transactionDateTime = java.time.LocalDateTime.now();
+            entry.voucherNo = "STOCK-COUNT";
+            entry.product = product;
+            entry.unitCost = product.getSsPrice();
+            entry.performedBy = actor;
+            entry.transactionType = firstEntry
+                    ? com.spartan.dms.enums.LedgerTransactionType.OPENING_STOCK
+                    : com.spartan.dms.enums.LedgerTransactionType.MANUAL_STOCK_CORRECTION;
+            entry.ownerType = com.spartan.dms.enums.OwnerType.SUPER_STOCKIST;
+            entry.superStockist = superStockist;
+            if (diff > 0) {
+                entry.inQuantity = java.math.BigDecimal.valueOf(diff);
+            } else {
+                entry.outQuantity = java.math.BigDecimal.valueOf(-diff);
+            }
+            entry.remarks = "Stock on hand entered by Admin: " + before + " -> " + line.quantity();
+            productLedgerService.record(entry);
+            changed++;
+        }
+
+        if (changed > 0) {
+            auditLogService.log("UPDATE", "WAREHOUSE", superStockistId, "Stock on hand of "
+                    + superStockist.getSuperStockistName() + " entered for " + changed + " product(s)");
+        }
+        return getSuperStockistWarehouse(superStockistId);
+    }
 
     public ApiResponse<List<WarehouseResponse>> getMyWarehouse() {
 

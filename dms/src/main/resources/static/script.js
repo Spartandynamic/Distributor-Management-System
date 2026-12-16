@@ -1112,6 +1112,83 @@ async function openAssignDistributorsModal(superStockistId){
     modal.show();
 }
 
+// Stock a Super Stockist already has, entered by Admin without a bill:
+// nothing is owed and Company stock does not change.
+async function openSuperStockistStockModal(superStockistId){
+    const ss = STATE.superStockists.find(s => s.id == superStockistId);
+    const url = ENDPOINTS.warehouse + "/super-stockist/" + superStockistId;
+    let products, current;
+    showSpinner();
+    try{
+        const [pRes, wRes] = await Promise.all([apiRequest(ENDPOINTS.products), apiRequest(url)]);
+        products = unwrap(pRes, []);
+        current = new Map(unwrap(wRes, []).map(w => [w.productId, Number(w.quantity) || 0]));
+    }catch(err){
+        showApiError(err, "Could not load stock");
+        return;
+    }finally{
+        hideSpinner();
+    }
+    const now = id => current.get(id) ?? 0;
+
+    document.getElementById("dynamicModalHost")?.remove();
+    const host = document.createElement("div");
+    host.id = "dynamicModalHost";
+    host.innerHTML = `
+        <div class="modal fade" id="ssStockModal" tabindex="-1" data-bs-backdrop="static">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+                <div class="modal-header"><h5 class="modal-title">Stock on hand — ${escapeHtml(ss ? ss.superStockistName : "")}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-2">Type the total pieces they have now. Leave a product blank to keep it as it is. No bill is made and Company stock does not change.</p>
+                    <input type="text" class="form-control mb-2" id="ssStockSearch" placeholder="Search product...">
+                    <table class="table table-sm align-middle mb-0"><thead><tr><th>Product</th><th class="text-end">Now in DMS</th><th style="width:130px">New stock</th></tr></thead>
+                    <tbody>${products.map(p => `<tr data-name="${escapeHtml(String(p.productName).toLowerCase())}"><td>${escapeHtml(p.productName)}</td><td class="text-end">${now(p.id)}</td>
+                        <td><input type="number" min="0" step="1" class="form-control form-control-sm" data-pid="${p.id}"></td></tr>`).join("")}</tbody></table>
+                </div>
+                <div class="modal-footer">
+                    <span class="me-auto small" id="ssStockCount"></span>
+                    <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-success" id="ssStockSaveBtn"><i class="fa-solid fa-check me-1"></i> Save Stock</button>
+                </div>
+            </div></div>
+        </div>`;
+    document.body.appendChild(host);
+    const modalEl = document.getElementById("ssStockModal");
+    const modal = new bootstrap.Modal(modalEl);
+    const inputs = [...modalEl.querySelectorAll("[data-pid]")];
+    const filled = () => inputs.filter(i => i.value.trim() !== "");
+    const showCount = () => {
+        const f = filled();
+        document.getElementById("ssStockCount").textContent = f.length
+            ? `${f.length} product(s), ${f.reduce((s, i) => s + Number(i.value), 0)} pieces` : "";
+    };
+    inputs.forEach(i => i.addEventListener("input", showCount));
+    document.getElementById("ssStockSearch").addEventListener("input", e => {
+        const q = e.target.value.trim().toLowerCase();
+        modalEl.querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("d-none", !tr.dataset.name.includes(q)));
+    });
+    document.getElementById("ssStockSaveBtn").addEventListener("click", async () => {
+        const rows = filled();
+        if (!rows.length){ showToast("No stock entered", "Type the stock of at least one product.", "warning"); return; }
+        if (modalEl.querySelector("[data-pid]:invalid") || rows.some(i => !Number.isInteger(Number(i.value)) || Number(i.value) < 0)){
+            showToast("Check the stock", "Stock must be a whole number, 0 or more.", "error"); return;
+        }
+        showSpinner();
+        try{
+            await apiRequest(url + "/stock-count", { method:"PUT", body:{ items: rows.map(i => ({
+                productId: Number(i.dataset.pid), quantity: Number(i.value), previousQuantity: now(Number(i.dataset.pid)) })) } });
+            modal.hide();
+            showToast("Stock saved", `${rows.length} product(s) updated for ${ss ? ss.superStockistName : "the Super Stockist"}.`, "success");
+        }catch(err){
+            showApiError(err, "Stock save failed");
+        }finally{
+            hideSpinner();
+        }
+    });
+    modalEl.addEventListener("hidden.bs.modal", () => host.remove());
+    modal.show();
+}
+
 document.getElementById("addSuperStockistBtn")?.addEventListener("click", () => openCrudModal("superstockists"));
 
 /* ==================== SUPER STOCKIST: MY DISTRIBUTORS ====================
@@ -2749,6 +2826,7 @@ const CRUD_CONFIG = {
             return `<tr><td class="fw-600">${escapeHtml(s.superStockistName)}</td><td>${escapeHtml(s.district || "—")}</td><td>${escapeHtml(s.mobileNumber)}</td>
         <td>${s.assignedDistributorCount ?? 0}</td><td>${activeBadge(s.active)}</td>
         <td class="text-end">
+          <button class="action-btn view" data-action="ssstock" data-id="${s.id}" title="Enter stock on hand (no bill)"><i class="fa-solid fa-boxes-stacked"></i></button>
           <button class="action-btn view" data-action="assign" data-id="${s.id}" title="Assign Distributors"><i class="fa-solid fa-diagram-project"></i></button>
           <button class="action-btn edit" data-action="edit" data-id="${s.id}"><i class="fa-solid fa-pen"></i></button>
           <button class="action-btn delete" data-action="delete" data-id="${s.id}"><i class="fa-solid fa-trash"></i></button>
@@ -3017,6 +3095,7 @@ function renderCrudTable(moduleName, page = 1){
             else if (action === "delete") deleteCrudItem(moduleName, id);
             else if (action === "profile") openProfileModal(id);
             else if (action === "assign") openAssignDistributorsModal(id);
+            else if (action === "ssstock") openSuperStockistStockModal(id);
             else if (action === "pricing") openProductPricingModal(id, btn.dataset.name);
         });
     });
