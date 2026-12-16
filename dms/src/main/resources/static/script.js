@@ -4530,7 +4530,7 @@ function numberToWordsIndian(num){
 
 // Shipped with the app, so every login (not only the browser where Admin
 // uploaded a logo) prints the same company logo.
-const DEFAULT_COMPANY_LOGO = "images/spartan-dynamic-icon.png";
+const DEFAULT_COMPANY_LOGO = "images/spartan-dynamic-logo.png";
 // Older browsers saved the dicebear placeholder picture as "the logo".
 function realLogo(src){ return src && !src.includes("dicebear.com") ? src : ""; }
 
@@ -4591,6 +4591,11 @@ async function openInvoicePreview(inv){
     document.getElementById("pvCompanyGst").textContent = company.gst ? "GSTIN: " + company.gst : "";
     document.getElementById("pvCompanyLogo").src = realLogo(company.logo)
         || realLogo(logoEl && logoEl.src) || DEFAULT_COMPANY_LOGO;
+    // The letterhead logo already spells out the company name.
+    const logoHasName = isCompanyBill && /spartan dynamic/i.test(company.name || "")
+        && document.getElementById("pvCompanyLogo").src.endsWith(DEFAULT_COMPANY_LOGO);
+    document.getElementById("pvCompanyLogo").style.height = logoHasName ? "72px" : "48px";
+    document.getElementById("pvCompanyNameBlock").classList.toggle("d-none", logoHasName);
     document.getElementById("pvCompanyAddress").innerHTML = `<i class="fa-solid fa-location-dot me-1"></i>${escapeHtml(company.address || "--")}`;
     document.getElementById("pvCompanyPhone").innerHTML = `<i class="fa-solid fa-phone me-1"></i>${escapeHtml(company.phone || "--")}`;
     document.getElementById("pvCompanyEmail").innerHTML = `<i class="fa-solid fa-envelope me-1"></i>${escapeHtml(company.email || "--")}`;
