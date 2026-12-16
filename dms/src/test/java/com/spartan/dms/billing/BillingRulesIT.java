@@ -39,6 +39,7 @@ class BillingRulesIT {
     @Autowired WarehouseRepository wh;
     @Autowired TransactionTemplate tx;
     @Autowired WarehouseService warehouse;
+    @Autowired DashboardService dashboard;
 
     SuperStockist ss;
     Distributor dp;
@@ -222,6 +223,23 @@ class BillingRulesIT {
     void count(int qty, int before) {
         web(() -> warehouse.saveSuperStockistStockCount(ss.getId(), new StockCountRequest(
                 List.of(new StockCountRequest.Line(p.getId(), qty, before)))));
+    }
+
+    /** Sales Breakdown counts the chosen leg only, and "TAMILNADU" is the same state as "Tamil Nadu". */
+    @Test
+    void salesBreakdownCountsTheChosenLeg() {
+        dp.setDistrict("District" + dp.getId()); dp.setState("TAMILNADU"); dp = dps.save(dp);
+        bill(req(CO, 20, null)); bill(req(SSDP, 12, null));
+        var ssdp = com.spartan.dms.enums.InvoiceLevel.SUPER_STOCKIST_TO_DISTRIBUTOR;
+        for (String by : List.of("district", "distributor", "superStockist", "state")) {
+            var rows = web(() -> dashboard.getSalesGrouped(ssdp, by, dp.getDistrict().toUpperCase(), "Tamil Nadu",
+                    dp.getId(), ss.getId(), null, today().getYear(), null, null).getData());
+            assertEquals(1, rows.size(), by); eq("1260", rows.get(0).getTotalSales());
+        }
+        assertTrue(web(() -> dashboard.getSalesGrouped(com.spartan.dms.enums.InvoiceLevel.DISTRIBUTOR_TO_SHOP, "distributor",
+                null, null, dp.getId(), null, null, null, null, null).getData()).isEmpty());
+        assertTrue(web(() -> dashboard.getSalesGrouped(com.spartan.dms.enums.InvoiceLevel.COMPANY_TO_SUPER_STOCKIST, "superStockist",
+                null, null, null, ss.getId(), null, null, null, null).getData()).get(0).getTotalSales().signum() > 0);
     }
 
     @Test
