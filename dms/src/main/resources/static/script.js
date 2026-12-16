@@ -4528,6 +4528,12 @@ function numberToWordsIndian(num){
     return parts.join(" ").trim();
 }
 
+// Shipped with the app, so every login (not only the browser where Admin
+// uploaded a logo) prints the same company logo.
+const DEFAULT_COMPANY_LOGO = "images/spartan-dynamic-icon.png";
+// Older browsers saved the dicebear placeholder picture as "the logo".
+function realLogo(src){ return src && !src.includes("dicebear.com") ? src : ""; }
+
 function getCompanySettings(){
     try{ return JSON.parse(localStorage.getItem(COMPANY_SETTINGS_KEY) || "{}"); }catch(e){ return {}; }
 }
@@ -4583,8 +4589,8 @@ async function openInvoicePreview(inv){
     const logoEl = document.getElementById("companyLogoPreview");
     document.getElementById("pvCompanyLogo").classList.toggle("d-none", !isCompanyBill);
     document.getElementById("pvCompanyGst").textContent = company.gst ? "GSTIN: " + company.gst : "";
-    document.getElementById("pvCompanyLogo").src = company.logo
-        || (logoEl ? logoEl.src : "https://api.dicebear.com/7.x/shapes/svg?seed=Brisk");
+    document.getElementById("pvCompanyLogo").src = realLogo(company.logo)
+        || realLogo(logoEl && logoEl.src) || DEFAULT_COMPANY_LOGO;
     document.getElementById("pvCompanyAddress").innerHTML = `<i class="fa-solid fa-location-dot me-1"></i>${escapeHtml(company.address || "--")}`;
     document.getElementById("pvCompanyPhone").innerHTML = `<i class="fa-solid fa-phone me-1"></i>${escapeHtml(company.phone || "--")}`;
     document.getElementById("pvCompanyEmail").innerHTML = `<i class="fa-solid fa-envelope me-1"></i>${escapeHtml(company.email || "--")}`;
@@ -5741,7 +5747,7 @@ function loadCompanySettingsIntoForm(){
     document.getElementById("companyUpiId").value = saved.upiId || "";
     document.getElementById("companyPaymentTermsDays").value = saved.paymentTermsDays || 10;
     if (saved.terms) document.getElementById("companyTerms").value = saved.terms;
-    if (saved.logo) document.getElementById("companyLogoPreview").src = saved.logo;
+    document.getElementById("companyLogoPreview").src = realLogo(saved.logo) || DEFAULT_COMPANY_LOGO;
 
     // Name/GST/FSSAI/Address/City/State/Pincode/Phone/Email are the real
     // seller details printed on Company -> Super Stockist invoices — these
