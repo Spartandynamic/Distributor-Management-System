@@ -67,6 +67,23 @@ public class InvoiceResponse {
 
     private LocalDateTime updatedAt;
 
+    // Who the bill is from and to, for printing (Company, SS, DP or Shop
+    // depending on invoiceLevel).
+    private Party seller;
+    private Party buyer;
+
+    @lombok.Data
+    @lombok.NoArgsConstructor
+    @lombok.AllArgsConstructor
+    public static class Party {
+        private String name;
+        private String contactPerson;
+        private String address;
+        private String phone;
+        private String gstNumber;
+        private String state;
+    }
+
     // Real persisted line items for this invoice (from invoice_items table).
     // Empty for invoices created before this was wired up.
     private java.util.List<InvoiceItemResponse> items;

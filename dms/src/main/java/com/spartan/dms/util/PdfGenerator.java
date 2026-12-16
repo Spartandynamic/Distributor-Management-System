@@ -164,6 +164,7 @@ public class PdfGenerator {
             String hsnSac,
             java.math.BigDecimal mrp,
             Integer quantity,
+            Integer shippedQuantity,
             String unit,
             java.math.BigDecimal rate,
             java.math.BigDecimal discountPercent,
@@ -257,10 +258,10 @@ public class PdfGenerator {
         document.add(new Paragraph(" ").setFontSize(4));
 
         // Line-items table
-        float[] widths = {0.5f, 3f, 1f, 1f, 0.8f, 1f, 0.8f, 1.2f};
+        float[] widths = {0.5f, 2.8f, 1f, 0.9f, 0.8f, 0.8f, 0.9f, 0.7f, 1.2f};
         com.itextpdf.layout.element.Table table = new com.itextpdf.layout.element.Table(widths).useAllAvailableWidth();
         table.setSkipFirstHeader(false);
-        String[] headers = {"Sl No", "Description of Goods", "HSN/SAC", "MRP", "Qty", "Rate", "Disc.%", "Amount"};
+        String[] headers = {"Sl No", "Description of Goods", "HSN/SAC", "MRP", "Shipped", "Billed", "Rate", "Disc.%", "Amount"};
         for (String h : headers) {
             table.addHeaderCell(new com.itextpdf.layout.element.Cell()
                     .add(new Paragraph(h).setFont(bold).setFontSize(8))
@@ -272,6 +273,8 @@ public class PdfGenerator {
             table.addCell(bodyCell(nz(item.description(), ""), regular, com.itextpdf.layout.properties.TextAlignment.LEFT));
             table.addCell(bodyCell(nz(item.hsnSac(), ""), regular, com.itextpdf.layout.properties.TextAlignment.CENTER));
             table.addCell(bodyCell(item.mrp() != null ? String.format("%,.2f", item.mrp()) : "\u2014", regular, com.itextpdf.layout.properties.TextAlignment.RIGHT));
+            int shipped = item.shippedQuantity() != null ? item.shippedQuantity() : (item.quantity() != null ? item.quantity() : 0);
+            table.addCell(bodyCell(shipped + " " + nz(item.unit(), ""), regular, com.itextpdf.layout.properties.TextAlignment.CENTER));
             table.addCell(bodyCell((item.quantity() != null ? item.quantity() : 0) + " " + nz(item.unit(), ""), regular, com.itextpdf.layout.properties.TextAlignment.CENTER));
             table.addCell(bodyCell(item.rate() != null ? String.format("%,.2f", item.rate()) : "0.00", regular, com.itextpdf.layout.properties.TextAlignment.RIGHT));
             table.addCell(bodyCell(item.discountPercent() != null ? String.format("%.2f", item.discountPercent()) : "0.00", regular, com.itextpdf.layout.properties.TextAlignment.RIGHT));
