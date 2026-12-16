@@ -347,45 +347,59 @@ public class DashboardService {
      * @param groupBy "district" | "state" | "distributor" | "superStockist"
      */
     public ApiResponse<List<GroupedSalesResponse>> getSalesGrouped(
+            com.spartan.dms.enums.InvoiceLevel level,
             String groupBy, String district, String state, Long distributorId, Long superStockistId,
             Integer month, Integer year, LocalDate dateFrom, LocalDate dateTo) {
 
-        List<Invoice> invoices = invoiceRepository.findAllShopInvoicesForCharts().stream()
-                .filter(i -> district == null || district.isBlank()
-                        || (i.getShop() != null && district.equalsIgnoreCase(i.getShop().getDistrict())))
-                .filter(i -> state == null || state.isBlank()
-                        || (i.getShop() != null && state.equalsIgnoreCase(i.getShop().getState())))
+        // District and state are the buyer's: the Shop, Distributor or Super
+        // Stockist, depending on which sales are being counted.
+        java.util.function.Function<Invoice, String> districtFn = i -> switch (level) {
+            case DISTRIBUTOR_TO_SHOP -> i.getShop() != null ? i.getShop().getDistrict() : null;
+            case SUPER_STOCKIST_TO_DISTRIBUTOR -> i.getDistributor() != null ? i.getDistributor().getDistrict() : null;
+            case COMPANY_TO_SUPER_STOCKIST -> i.getSuperStockist() != null ? i.getSuperStockist().getDistrict() : null;
+        };
+        java.util.function.Function<Invoice, String> stateFn = i -> switch (level) {
+            case DISTRIBUTOR_TO_SHOP -> i.getShop() != null ? i.getShop().getState() : null;
+            case SUPER_STOCKIST_TO_DISTRIBUTOR -> i.getDistributor() != null ? i.getDistributor().getState() : null;
+            case COMPANY_TO_SUPER_STOCKIST -> i.getSuperStockist() != null ? i.getSuperStockist().getState() : null;
+        };
+        java.util.function.Function<Invoice, com.spartan.dms.entity.SuperStockist> ssFn = i ->
+                i.getSuperStockist() != null ? i.getSuperStockist()
+                        : i.getDistributor() != null ? i.getDistributor().getSuperStockist() : null;
+
+        List<Invoice> invoices = invoiceRepository.findAllForCharts(level).stream()
+                .filter(i -> district == null || district.isBlank() || placeKey(district).equals(placeKey(districtFn.apply(i))))
+                .filter(i -> state == null || state.isBlank() || placeKey(state).equals(placeKey(stateFn.apply(i))))
                 .filter(i -> distributorId == null
                         || (i.getDistributor() != null && distributorId.equals(i.getDistributor().getId())))
                 .filter(i -> superStockistId == null
-                        || (i.getDistributor() != null && i.getDistributor().getSuperStockist() != null
-                            && superStockistId.equals(i.getDistributor().getSuperStockist().getId())))
+                        || (ssFn.apply(i) != null && superStockistId.equals(ssFn.apply(i).getId())))
                 .filter(i -> month == null || i.getInvoiceDate() == null || i.getInvoiceDate().getMonthValue() == month)
                 .filter(i -> year == null || i.getInvoiceDate() == null || i.getInvoiceDate().getYear() == year)
                 .filter(i -> dateFrom == null || i.getInvoiceDate() == null || !i.getInvoiceDate().isBefore(dateFrom))
                 .filter(i -> dateTo == null || i.getInvoiceDate() == null || !i.getInvoiceDate().isAfter(dateTo))
+                // A Company -> Super Stockist bill has no Distributor to group by.
+                .filter(i -> !"distributor".equals(groupBy) || i.getDistributor() != null)
                 .collect(Collectors.toList());
 
         java.util.function.Function<Invoice, String> labelFn;
         java.util.function.Function<Invoice, Long> idFn;
         switch (groupBy == null ? "" : groupBy) {
             case "state":
-                labelFn = i -> i.getShop() != null && i.getShop().getState() != null ? i.getShop().getState() : "Unknown";
+                labelFn = i -> placeLabel(stateFn.apply(i));
                 idFn = i -> null;
                 break;
             case "distributor":
-                labelFn = i -> i.getDistributor() != null ? i.getDistributor().getDistributorName() : "Unknown";
-                idFn = i -> i.getDistributor() != null ? i.getDistributor().getId() : null;
+                labelFn = i -> i.getDistributor().getDistributorName();
+                idFn = i -> i.getDistributor().getId();
                 break;
             case "superStockist":
-                labelFn = i -> i.getDistributor() != null && i.getDistributor().getSuperStockist() != null
-                        ? i.getDistributor().getSuperStockist().getSuperStockistName() : "Unassigned";
-                idFn = i -> i.getDistributor() != null && i.getDistributor().getSuperStockist() != null
-                        ? i.getDistributor().getSuperStockist().getId() : null;
+                labelFn = i -> ssFn.apply(i) != null ? ssFn.apply(i).getSuperStockistName() : "Unassigned";
+                idFn = i -> ssFn.apply(i) != null ? ssFn.apply(i).getId() : null;
                 break;
             case "district":
             default:
-                labelFn = i -> i.getShop() != null && i.getShop().getDistrict() != null ? i.getShop().getDistrict() : "Unknown";
+                labelFn = i -> placeLabel(districtFn.apply(i));
                 idFn = i -> null;
                 break;
         }
@@ -409,6 +423,16 @@ public class DashboardService {
     }
 
     /* ---------- helpers ---------- */
+
+    // "TAMILNADU" and "Tamil Nadu", "MADURAI" and "Madurai" are one place.
+    private static String placeKey(String place) {
+        return place == null ? "" : place.replaceAll("\\s+", "").toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private static String placeLabel(String place) {
+        return place == null || place.isBlank() ? "Unknown"
+                : place.trim().replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT);
+    }
 
     private double percentChange(BigDecimal previous, BigDecimal current) {
         BigDecimal prev = previous != null ? previous : BigDecimal.ZERO;

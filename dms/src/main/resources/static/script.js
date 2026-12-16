@@ -3789,7 +3789,7 @@ async function renderAdminDashboard(){
 
         recentBody.innerHTML = invoices.slice(0, 6).map(inv => `<tr>
         <td class="fw-600">${escapeHtml(inv.invoiceNumber || "—")}</td>
-        <td>${escapeHtml(inv.shopName || "—")}</td>
+        <td>${escapeHtml(inv.shopName || inv.distributorName || inv.superStockistName || "—")}</td>
         <td>${formatCurrency(inv.totalAmount)}</td>
         <td>${statusBadge(inv.paymentStatus)}</td>
       </tr>`).join("") || `<tr><td colspan="4" class="text-center text-muted py-4">No invoices yet.</td></tr>`;
@@ -3930,6 +3930,9 @@ function renderBreakdownChips(){
     const chips = [];
     if (breakdownFilters.district) chips.push(["district", "District: " + breakdownFilters.district]);
     if (breakdownFilters.distributorId) chips.push(["distributorId", "Distributor: " + (document.querySelector(`#bdDistributor option[value="${breakdownFilters.distributorId}"]`)?.textContent || "")]);
+    if (breakdownFilters.state) chips.push(["state", "State: " + breakdownFilters.state]);
+    if (breakdownFilters.month) chips.push(["month", "Month: " + document.querySelector(`#bdMonth option[value="${breakdownFilters.month}"]`).textContent]);
+    if (breakdownFilters.year) chips.push(["year", "Year: " + breakdownFilters.year]);
     if (breakdownFilters.superStockistId) chips.push(["superStockistId", "Super Stockist: " + (document.querySelector(`#bdSuperStockist option[value="${breakdownFilters.superStockistId}"]`)?.textContent || "")]);
     wrap.innerHTML = chips.map(([key,label]) => `
         <span class="filter-chip">${escapeHtml(label)}<button data-clear="${key}">&times;</button></span>`).join("");
@@ -3939,13 +3942,16 @@ function renderBreakdownChips(){
             if (btn.dataset.clear === "district") document.getElementById("bdDistrict").value = "";
             if (btn.dataset.clear === "distributorId") document.getElementById("bdDistributor").value = "";
             if (btn.dataset.clear === "superStockistId") document.getElementById("bdSuperStockist").value = "";
+            if (btn.dataset.clear === "state") document.getElementById("bdState").value = "";
+            if (btn.dataset.clear === "month") document.getElementById("bdMonth").value = "";
+            if (btn.dataset.clear === "year") document.getElementById("bdYear").value = "";
             loadAndRenderSalesBreakdown();
         });
     });
 }
 
 async function fetchGroupedSales(groupBy){
-    const params = new URLSearchParams({ groupBy });
+    const params = new URLSearchParams({ groupBy, level: document.getElementById("bdLevel").value });
     if (breakdownFilters.district) params.set("district", breakdownFilters.district);
     if (breakdownFilters.state) params.set("state", breakdownFilters.state);
     if (breakdownFilters.distributorId) params.set("distributorId", breakdownFilters.distributorId);
@@ -4002,6 +4008,8 @@ async function loadAndRenderSalesBreakdown(){
             fetchGroupedSales("superStockist"),
         ]);
 
+        document.getElementById("breakdownEmpty").classList.toggle("d-none", ssRows.length > 0);
+
         districtChartInstance = buildBreakdownBarChart("districtChart", districtChartInstance, districtRows, (row) => {
             breakdownFilters.district = breakdownFilters.district === row.label ? "" : row.label;
             document.getElementById("bdDistrict").value = breakdownFilters.district;
@@ -4022,6 +4030,13 @@ async function loadAndRenderSalesBreakdown(){
     }
 }
 
+document.getElementById("bdLevel").addEventListener("change", () => loadAndRenderSalesBreakdown());
+document.getElementById("breakdownClearAll").addEventListener("click", (e) => {
+    e.preventDefault();
+    Object.keys(breakdownFilters).forEach(k => breakdownFilters[k] = "");
+    ["bdDistrict","bdState","bdDistributor","bdSuperStockist","bdMonth","bdYear"].forEach(id => document.getElementById(id).value = "");
+    loadAndRenderSalesBreakdown();
+});
 ["bdDistrict","bdState"].forEach(id => {
     document.getElementById(id).addEventListener("change", (e) => {
         if (!getToken()) return; // ignore autofill changes before login

@@ -34,16 +34,17 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     // one named constant so every occurrence is easy to find/audit.)
 
     // Used by the dashboard "Sales by District/Distributor/Super Stockist"
-    // charts — these are always end-customer (retail) sales, i.e. the
-    // DISTRIBUTOR_TO_SHOP leg, joined eagerly so grouping in Java doesn't
-    // trigger N+1 queries per invoice.
+    // charts. One leg at a time (adding legs together would count the same
+    // goods twice), joined eagerly so grouping in Java doesn't trigger N+1
+    // queries per invoice.
     @Query("SELECT i FROM Invoice i " +
            "LEFT JOIN FETCH i.shop s " +
            "LEFT JOIN FETCH i.distributor d " +
            "LEFT JOIN FETCH d.superStockist ss " +
-           "WHERE i.invoiceLevel = com.spartan.dms.enums.InvoiceLevel.DISTRIBUTOR_TO_SHOP " +
+           "LEFT JOIN FETCH i.superStockist seller " +
+           "WHERE i.invoiceLevel = :level " +
            "AND (i.invoiceStatus IS NULL OR i.invoiceStatus <> 'CANCELLED')")
-    List<Invoice> findAllShopInvoicesForCharts();
+    List<Invoice> findAllForCharts(@Param("level") com.spartan.dms.enums.InvoiceLevel level);
 
     /* ---------- Delete-guard checks (Shop/Distributor/Super Stockist deletion) ---------- */
 
@@ -99,7 +100,7 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     /* ---------- Revenue / payment totals ---------- */
     // BUG-H4 fix: every aggregate below now excludes CANCELLED invoices —
-    // see the comment above findAllShopInvoicesForCharts() for why.
+    // see the comment above findAllForCharts() for why.
 
     @Query("SELECT COALESCE(SUM(i.totalAmount), 0) FROM Invoice i " +
             "WHERE (i.invoiceStatus IS NULL OR i.invoiceStatus <> 'CANCELLED')")

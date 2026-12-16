@@ -97,6 +97,8 @@ public class DashboardController {
     /**
      * Backs the "Sales by District/State/Distributor/Super Stockist" bar
      * charts. groupBy = district | state | distributor | superStockist.
+     * level = which sales to count: SUPER_STOCKIST_TO_DISTRIBUTOR (default),
+     * DISTRIBUTOR_TO_SHOP or COMPANY_TO_SUPER_STOCKIST.
      * All other params are optional filters that AND together, and also
      * double as the payload the frontend re-sends when a chart bar is
      * clicked (e.g. clicking "Madurai" re-calls this with district=Madurai).
@@ -104,6 +106,7 @@ public class DashboardController {
     @GetMapping("/sales-grouped")
     public ResponseEntity<ApiResponse<List<com.spartan.dms.dto.GroupedSalesResponse>>> getSalesGrouped(
             @RequestParam(name = "groupBy", defaultValue = "district") String groupBy,
+            @RequestParam(defaultValue = "SUPER_STOCKIST_TO_DISTRIBUTOR") com.spartan.dms.enums.InvoiceLevel level,
             @RequestParam(required = false) String district,
             @RequestParam(required = false) String state,
             @RequestParam(required = false) Long distributorId,
@@ -114,7 +117,7 @@ public class DashboardController {
             @RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate dateTo) {
 
         return ResponseEntity.ok(
-                dashboardService.getSalesGrouped(groupBy, district, state, distributorId, superStockistId, month, year, dateFrom, dateTo)
+                dashboardService.getSalesGrouped(level, groupBy, district, state, distributorId, superStockistId, month, year, dateFrom, dateTo)
         );
     }
 }
