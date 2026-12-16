@@ -4528,6 +4528,12 @@ function numberToWordsIndian(num){
     return parts.join(" ").trim();
 }
 
+// Shipped with the app, so every login (not only the browser where Admin
+// uploaded a logo) prints the same company logo.
+const DEFAULT_COMPANY_LOGO = "images/spartan-dynamic-logo.png";
+// Older browsers saved the dicebear placeholder picture as "the logo".
+function realLogo(src){ return src && !src.includes("dicebear.com") ? src : ""; }
+
 function getCompanySettings(){
     try{ return JSON.parse(localStorage.getItem(COMPANY_SETTINGS_KEY) || "{}"); }catch(e){ return {}; }
 }
@@ -4582,16 +4588,34 @@ async function openInvoicePreview(inv){
     // default so invoice preview/PDF keeps working for every role.
     const logoEl = document.getElementById("companyLogoPreview");
     document.getElementById("pvCompanyLogo").classList.toggle("d-none", !isCompanyBill);
-    document.getElementById("pvCompanyGst").textContent = company.gst ? "GSTIN: " + company.gst : "";
-    document.getElementById("pvCompanyLogo").src = company.logo
-        || (logoEl ? logoEl.src : "https://api.dicebear.com/7.x/shapes/svg?seed=Brisk");
-    document.getElementById("pvCompanyAddress").innerHTML = `<i class="fa-solid fa-location-dot me-1"></i>${escapeHtml(company.address || "--")}`;
-    document.getElementById("pvCompanyPhone").innerHTML = `<i class="fa-solid fa-phone me-1"></i>${escapeHtml(company.phone || "--")}`;
-    document.getElementById("pvCompanyEmail").innerHTML = `<i class="fa-solid fa-envelope me-1"></i>${escapeHtml(company.email || "--")}`;
-    document.getElementById("pvCompanyWebsite").innerHTML = `<i class="fa-solid fa-globe me-1"></i>${escapeHtml(company.website || "--")}`;
-    document.getElementById("pvFooterPhone").textContent = company.phone || "--";
-    document.getElementById("pvFooterEmail").textContent = company.email || "--";
-    document.getElementById("pvFooterWebsite").textContent = company.website || "--";
+    document.getElementById("pvCompanyLogo").src = realLogo(company.logo)
+        || realLogo(logoEl && logoEl.src) || DEFAULT_COMPANY_LOGO;
+    // The letterhead logo already spells out the company name.
+    const logoHasName = isCompanyBill && /spartan dynamic/i.test(company.name || "")
+        && document.getElementById("pvCompanyLogo").src.endsWith(DEFAULT_COMPANY_LOGO);
+    document.getElementById("pvCompanyLogo").style.height = logoHasName ? "84px" : "48px";
+    document.getElementById("pvCompanyNameBlock").classList.toggle("d-none", logoHasName);
+    // Seller block: one labelled line each, and nothing at all for a detail
+    // that has not been filled in (no more "--" lines).
+    const sellerLine = (id, label, value) => {
+        const el = document.getElementById(id);
+        el.classList.toggle("d-none", !value);
+        el.innerHTML = value ? `${label ? `<b>${label}:</b> ` : ""}${escapeHtml(value)}` : "";
+    };
+    const sellerState = (inv.seller && inv.seller.state) || "";
+    sellerLine("pvCompanyAddress", "", (inv.seller && inv.seller.address) || company.address);
+    sellerLine("pvCompanyGst", "GSTIN", company.gst);
+    sellerLine("pvCompanyState", "State", sellerState
+        + (sellerState && company.gst ? `, Code: ${company.gst.slice(0, 2)}` : ""));
+    sellerLine("pvCompanyPhone", "Phone", company.phone);
+    sellerLine("pvCompanyEmail", "Email", company.email);
+    sellerLine("pvCompanyWebsite", "Web", company.website);
+    document.getElementById("pvFooterPhone").textContent = company.phone || "";
+    document.getElementById("pvFooterPhone").previousElementSibling.classList.toggle("d-none", !company.phone);
+    document.getElementById("pvFooterEmail").textContent = company.email || "";
+    document.getElementById("pvFooterEmail").previousElementSibling.classList.toggle("d-none", !company.email);
+    document.getElementById("pvFooterWebsite").textContent = company.website || "";
+    document.getElementById("pvFooterWebsite").previousElementSibling.classList.toggle("d-none", !company.website);
 
     document.getElementById("pvInvoiceNo").textContent = inv.invoiceNumber;
     document.getElementById("pvInvoiceDate").textContent = formatDate(inv.invoiceDate);
@@ -4634,6 +4658,16 @@ async function openInvoicePreview(inv){
         ? inv.remarks.replace("PO Ref: ", "") : "--";
     document.getElementById("pvSalesExec").textContent = currentUser.fullName || currentUser.username || "--";
     document.getElementById("pvPlaceOfSupply").textContent = buyer.state || "--";
+    // Leave out the details that have no value on this bill.
+    ["pvDistributor", "pvShopCode", "pvPoRefNo", "pvSalesExec", "pvPlaceOfSupply",
+     "pvShopContact", "pvShopPhone", "pvShipShopContact", "pvShipShopPhone"].forEach(id => {
+        const el = document.getElementById(id);
+        const row = el.parentElement;
+        row.classList.toggle("d-none", el.textContent === "--" || el.textContent === billName);
+        // Bootstrap's d-flex is !important too, so it has to go while hidden.
+        if (id.match(/^pv(Distributor|ShopCode|PoRefNo|SalesExec|PlaceOfSupply)$/))
+            row.classList.toggle("d-flex", !row.classList.contains("d-none"));
+    });
 
     // ---- Item table ----
     // MRP and HSN/SAC now come from the real product record (Product.mrp /
@@ -5741,7 +5775,7 @@ function loadCompanySettingsIntoForm(){
     document.getElementById("companyUpiId").value = saved.upiId || "";
     document.getElementById("companyPaymentTermsDays").value = saved.paymentTermsDays || 10;
     if (saved.terms) document.getElementById("companyTerms").value = saved.terms;
-    if (saved.logo) document.getElementById("companyLogoPreview").src = saved.logo;
+    document.getElementById("companyLogoPreview").src = realLogo(saved.logo) || DEFAULT_COMPANY_LOGO;
 
     // Name/GST/FSSAI/Address/City/State/Pincode/Phone/Email are the real
     // seller details printed on Company -> Super Stockist invoices — these
