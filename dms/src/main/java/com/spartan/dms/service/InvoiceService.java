@@ -274,6 +274,16 @@ public class InvoiceService {
     private record InvoiceItemTotals(BigDecimal subTotal, BigDecimal discountAmount,
                                      BigDecimal taxAmount, BigDecimal totalAmount) {}
 
+    private static boolean sellerHasGst(Invoice invoice) {
+        String gst = switch (invoice.getInvoiceLevel()) {
+            case COMPANY_TO_SUPER_STOCKIST -> "company";
+            case SUPER_STOCKIST_TO_DISTRIBUTOR ->
+                    invoice.getSuperStockist() != null ? invoice.getSuperStockist().getGstNumber() : null;
+            default -> invoice.getDistributor() != null ? invoice.getDistributor().getGstNumber() : null;
+        };
+        return gst != null && !gst.isBlank();
+    }
+
     private InvoiceItemTotals saveInvoiceItems(Invoice invoice, List<InvoiceRequest.InvoiceItemRequest> items) {
 
         BigDecimal sumSubTotal = BigDecimal.ZERO;
@@ -316,25 +326,17 @@ public class InvoiceService {
                         + lineValue + ") for product " + itemReq.getProductId());
             }
             java.math.BigDecimal lineBase = lineValue.subtract(discount);
-            java.math.BigDecimal gstAmount;
-            java.math.BigDecimal totalAmount;
-            if (invoice.getInvoiceLevel() == InvoiceLevel.DISTRIBUTOR_TO_SHOP) {
-                // The shop price is the FINAL price: nothing is added on top.
-                // If the Distributor has a GST number, the GST already inside
-                // that price is shown separately; otherwise no GST is shown.
-                String dpGst = invoice.getDistributor() != null ? invoice.getDistributor().getGstNumber() : null;
-                if (dpGst == null || dpGst.isBlank()) {
-                    gstPct = BigDecimal.ZERO;
-                }
-                totalAmount = lineBase.setScale(2, java.math.RoundingMode.HALF_UP);
-                gstAmount = totalAmount.multiply(gstPct)
-                        .divide(BigDecimal.valueOf(100).add(gstPct), 2, java.math.RoundingMode.HALF_UP);
-                lineBase = totalAmount.subtract(gstAmount);
-            } else {
-                // Company -> SS and SS -> DP prices are without GST: add it.
-                gstAmount = lineBase.multiply(gstPct).divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
-                totalAmount = lineBase.add(gstAmount);
+            // Every price in Products (SS, Distributor and Shop) already has GST
+            // inside it, so nothing is added on top. The GST contained in the
+            // price is only split out for the bill. A seller without a GST
+            // number shows no GST; the total is the same either way.
+            if (!sellerHasGst(invoice)) {
+                gstPct = BigDecimal.ZERO;
             }
+            java.math.BigDecimal totalAmount = lineBase.setScale(2, java.math.RoundingMode.HALF_UP);
+            java.math.BigDecimal gstAmount = totalAmount.multiply(gstPct)
+                    .divide(BigDecimal.valueOf(100).add(gstPct), 2, java.math.RoundingMode.HALF_UP);
+            lineBase = totalAmount.subtract(gstAmount);
 
             // Draw stock from whichever pool actually holds it at this
             // invoice's level (Company root / the issuing Super Stockist's

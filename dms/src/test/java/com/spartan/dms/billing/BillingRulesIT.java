@@ -60,6 +60,7 @@ class BillingRulesIT {
     void setUp() {
         as("admin", "ADMIN");
         ss = sss.findBySuperStockistNameContainingIgnoreCase("Sample Super Stockist").get(0);
+        ss.setGstNumber("33ABCDE1234F1Z6"); ss = sss.save(ss);
         dp = newDp(null);
         p = newProduct();
     }
@@ -103,11 +104,11 @@ class BillingRulesIT {
     }
 
     @Test
-    void ssToDpAddsGstAndMovesShippedQuantity() {
+    void ssToDpPriceAlreadyHasGstAndMovesShippedQuantity() {
         bill(req(CO, 50, null));
         as("superstockist", "SUPER_STOCKIST");
         InvoiceResponse b = bill(req(SSDP, 12, 13));                 // 12 billed + 1 free
-        eq("1260", b.getSubTotal()); eq("63", b.getTaxAmount()); eq("1323", b.getTotalAmount());
+        eq("1200", b.getSubTotal()); eq("60", b.getTaxAmount()); eq("1260", b.getTotalAmount());
         stock(50, 37, 13);
         assertEquals(ss.getSuperStockistName(), b.getSeller().getName());
         assertEquals(dp.getDistributorName(), b.getBuyer().getName());
@@ -122,9 +123,27 @@ class BillingRulesIT {
     void clientCannotChangePriceOrGst() {
         InvoiceRequest r = req(CO, 10, null);
         r.getItems().get(0).setUnitPrice(bd("1")); r.getItems().get(0).setGstPercentage(bd("500"));
-        eq("1050", bill(r).getTotalAmount());
+        eq("1000", bill(r).getTotalAmount());
         InvoiceRequest blank = req(CO, 10, null);
-        eq("50", bill(blank).getTaxAmount());
+        eq("47.62", bill(blank).getTaxAmount());
+    }
+
+    /** 15 Dec 2026 paper bill: Walnut 100g, 600 pcs at 142.90 + 5% GST, 1% discount. DMS price 150 has the GST in it. */
+    @Test
+    void matchesThePaperBill() {
+        p.setSsPrice(bd("150")); p.setStockQuantity(1000); p = products.save(p);
+        InvoiceRequest r = req(CO, 600, null);
+        r.getItems().get(0).setDiscountAmount(bd("900"));
+        InvoiceResponse b = bill(r);
+        eq("89100", b.getTotalAmount()); eq("84857.14", b.getSubTotal()); eq("4242.86", b.getTaxAmount());
+    }
+
+    @Test
+    void sellerWithoutGstNumberShowsNoGstButSameTotal() {
+        bill(req(CO, 20, null));
+        ss.setGstNumber(null); ss = sss.save(ss);
+        InvoiceResponse b = bill(req(SSDP, 12, null));
+        eq("1260", b.getTotalAmount()); eq("0", b.getTaxAmount());
     }
 
     @Test

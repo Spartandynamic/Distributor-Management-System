@@ -4274,11 +4274,6 @@ document.getElementById("invSuperStockist").addEventListener("change", () => {
 });
 document.getElementById("cancelInvoiceBtn").addEventListener("click", () => showInvoiceView("invoiceListView"));
 
-// Distributor -> Shop: the shop price is the final price, GST is not added on top.
-function isFinalPriceLevel(){
-    return document.getElementById("invLevel").value === "DISTRIBUTOR_TO_SHOP";
-}
-
 function tierPriceForCurrentLevel(product){
     if (!product) return 0;
     const level = document.getElementById("invLevel").value;
@@ -4289,11 +4284,10 @@ function tierPriceForCurrentLevel(product){
 
 function renderInvoiceItemsTable(){
     const body = document.getElementById("invoiceItemsBody");
-    const finalPrice = isFinalPriceLevel();
     body.innerHTML = currentInvoiceItems.map((item, idx) => {
         const discPct = item.discPct || 0;
         const lineBase = item.qty * item.price * (1 - discPct/100);
-        const total = lineBase * (1 + (finalPrice ? 0 : item.tax)/100);
+        const total = lineBase; // the price already has GST inside it
         return `<tr>
       <td>
         <select class="form-select form-select-sm" data-idx="${idx}" data-field="productId">
@@ -4304,7 +4298,7 @@ function renderInvoiceItemsTable(){
       <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="shippedQty" value="${item.shippedQty ?? item.qty}" title="Pieces really sent, free pieces included. Stock goes down by this quantity; money is only for the billed quantity."></td>
       <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="price" value="${item.price}" readonly tabindex="-1" title="Price is set by Admin in Products"></td>
       <td><input type="number" min="0" max="100" step="0.01" class="form-control form-control-sm" data-idx="${idx}" data-field="discPct" value="${discPct}"></td>
-      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="tax" value="${finalPrice ? 0 : item.tax}" readonly tabindex="-1" title="${finalPrice ? "Shop price is final, no GST added on top" : "GST % is set by Admin in Products"}"></td>
+      <td><input type="number" min="0" class="form-control form-control-sm" data-idx="${idx}" data-field="tax" value="${item.tax}" readonly tabindex="-1" title="Already inside the price. GST % is set by Admin in Products"></td>
       <td class="fw-600">${formatCurrency(total)}</td>
       <td><button class="action-btn delete" data-remove="${idx}"><i class="fa-solid fa-xmark"></i></button></td>
     </tr>`;
@@ -4369,15 +4363,15 @@ document.getElementById("invDiscount").addEventListener("input", () => {
 function computeInvoiceTotals(){
     const sub = currentInvoiceItems.reduce((s,i)=>s+i.qty*i.price,0);
     const discountAmt = currentInvoiceItems.reduce((s,i)=>s+(i.qty*i.price*(i.discPct||0)/100),0);
-    // GST is charged on the post-discount line value, matching how the
-    // backend (InvoiceService.saveInvoiceItems) actually computes it.
-    const gst = isFinalPriceLevel() ? 0 : currentInvoiceItems.reduce((s,i)=>{
+    // The GST already inside the price (same as InvoiceService.saveInvoiceItems).
+    // It is shown for information and never added to the total.
+    const gst = currentInvoiceItems.reduce((s,i)=>{
         const lineBase = i.qty*i.price - (i.qty*i.price*(i.discPct||0)/100);
-        return s + (lineBase * i.tax/100);
+        return s + (lineBase * i.tax/(100 + i.tax));
     },0);
     // Round Off: .50 and above -> next rupee, below .50 -> drop the paise
     // (same HALF_UP rule the backend applies when saving the invoice).
-    const rawGrand = Math.round((sub - discountAmt + gst) * 100) / 100;
+    const rawGrand = Math.round((sub - discountAmt) * 100) / 100;
     const grand = Math.round(rawGrand);
     const roundOff = Math.round((grand - rawGrand) * 100) / 100;
     return { sub, gst, discountAmt, rawGrand, roundOff, grand };
@@ -4386,7 +4380,7 @@ function computeInvoiceTotals(){
 function recalcInvoiceTotals(){
     const t = computeInvoiceTotals();
     document.getElementById("invSubtotal").textContent = formatCurrency(t.sub);
-    document.getElementById("invGst").textContent = isFinalPriceLevel() ? "Final price" : formatCurrency(t.gst);
+    document.getElementById("invGst").textContent = formatCurrency(t.gst);
     document.getElementById("invRoundOffLabel").textContent = t.roundOff < 0 ? "Less: Round Off" : "Add: Round Off";
     document.getElementById("invRoundOff").textContent = (t.roundOff < 0 ? "- " : "+ ") + formatCurrency(Math.abs(t.roundOff));
     document.getElementById("invGrandTotal").textContent = formatCurrency(t.grand);
