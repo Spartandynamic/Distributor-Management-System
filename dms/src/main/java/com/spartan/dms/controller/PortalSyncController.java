@@ -24,6 +24,7 @@ import java.util.Map;
  *   POST /api/v1/integration/portal/sync/orders/{portalOrderId}/cancel {reason}
  *   GET  /api/v1/integration/portal/sync/orders/changes?since=2026-12-01T10:00:00
  *   GET  /api/v1/integration/portal/sync/orders/lookup?ids=A1,A2
+ *   POST /api/v1/integration/portal/sync/shops/distributor   -> portal la shop DP maarunaa DMS shop la-um maatha
  *   GET  /api/v1/integration/portal/sync/primary?since=...  -> SS -> DP bills (Primary)
  */
 @RestController
@@ -70,6 +71,11 @@ public class PortalSyncController {
     @PostMapping("/dp-logins")
     public ResponseEntity<ApiResponse<Map<String, Object>>> dpLogins(@RequestBody List<DpLogin> body) {
         return ResponseEntity.ok(service.syncDpLogins(body));
+    }
+
+    @PostMapping("/shops/distributor")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> shopDistributors(@RequestBody List<ShopDistributor> body) {
+        return ResponseEntity.ok(service.moveShops(body));
     }
 
     @GetMapping("/primary")

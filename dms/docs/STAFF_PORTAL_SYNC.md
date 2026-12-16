@@ -31,6 +31,7 @@ Base: `https://dms.spartandynamic.com/api/v1/integration/portal/sync`
 | POST | `/orders/{portalOrderId}/cancel` | `{ "reason": "…" }`. Only works before the DP bills it |
 | GET | `/orders/changes?since=2026-12-02T10:00:00` | Orders changed after that time (status or bill/payment changes) |
 | GET | `/orders/lookup?ids=ORD1,ORD2` | Fetch specific orders |
+| POST | `/shops/distributor` | `[{ "portalShopId", "shopMobile", "distributorId" }]`. Shop changed to another DP in the portal: moves the DMS shop too. Never creates a shop |
 | GET | `/primary?since=…` | SS → DP bills (Primary) changed after that time |
 
 ### POST /orders body

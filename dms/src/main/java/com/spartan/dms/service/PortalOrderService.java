@@ -130,8 +130,12 @@ public class PortalOrderService {
             PortalOrder o = existing.get();
             // DP innum thodalanaa (PENDING) SO edit pannina items maathalaam; illanaa apdiye.
             if (o.getStatus() == PortalOrderStatus.PENDING) {
+                Distributor before = o.getDistributor();
                 fillFromPush(o, p);
                 o = orderRepository.save(o);
+                if (before != null && !before.getId().equals(o.getDistributor().getId())) {
+                    notifyMoved(o, before);
+                }
                 return ok("Order updated", toView(o));
             }
             return ok("Order already in DMS (" + o.getStatus() + ") — not changed", toView(o));
@@ -152,6 +156,64 @@ public class PortalOrderService {
         auditLogService.logAs("CREATE", "PORTAL_ORDER", o.getId(), "staff-portal", "PORTAL",
                 "SO order " + o.getPortalOrderId() + " received from staff portal");
         return ok("Order received", toView(o));
+    }
+
+    /** Portal la shop oda DP maarinadhaala order vera DP ku pochu: rendu DP kum theriyanum. */
+    private void notifyMoved(PortalOrder o, Distributor before) {
+        notificationService.notify(SecurityUtils.ROLE_DISTRIBUTOR, o.getDistributor().getId(),
+                "New SO order",
+                "New order from " + nz(o.getSoName(), "SO") + " for " + o.getShopName()
+                        + " (" + o.getItems().size() + " items). Open SO Orders to accept.",
+                "ORDER", o.getId());
+        notificationService.notify(SecurityUtils.ROLE_DISTRIBUTOR, before.getId(),
+                "SO order moved", o.getShopName() + " order was moved to another Distributor from the staff portal.",
+                "ORDER", o.getId());
+        auditLogService.logAs("UPDATE", "PORTAL_ORDER", o.getId(), "staff-portal", "PORTAL",
+                "SO order " + o.getPortalOrderId() + " moved from " + before.getDistributorName()
+                        + " to " + o.getDistributor().getDistributorName());
+    }
+
+    /** Portal la shop oda DP maarinadhu. distributorId = DMS id. */
+    public record ShopDistributor(String portalShopId, String shopMobile, Long distributorId) {}
+
+    /**
+     * Portal la Admin / SO shop oda DP ah maathunaa DMS shop um andha DP ku maarum.
+     * DMS la illaadha shop ah create pannaadhu (bill podumbodhu thaane create aagum).
+     */
+    @Transactional
+    public ApiResponse<Map<String, Object>> moveShops(List<ShopDistributor> list) {
+        int moved = 0, same = 0, skipped = 0;
+        for (ShopDistributor l : list == null ? List.<ShopDistributor>of() : list) {
+            Shop s = l == null || l.distributorId() == null ? null : findPortalShop(l.portalShopId(), digits10(l.shopMobile()));
+            Distributor to = s == null ? null : distributorRepository.findById(l.distributorId()).orElse(null);
+            if (to == null) { skipped++; continue; }
+            Distributor from = s.getDistributor();
+            if (from != null && from.getId().equals(to.getId())) { same++; continue; }
+            s.setDistributor(to);
+            shopRepository.save(s);
+            auditLogService.logAs("UPDATE", "SHOP", s.getId(), "staff-portal", "PORTAL",
+                    "Shop " + s.getShopName() + " moved from " + (from == null ? "—" : from.getDistributorName())
+                            + " to " + to.getDistributorName());
+            moved++;
+        }
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("moved", moved);
+        r.put("same", same);
+        r.put("skipped", skipped);
+        return ok("OK", r);
+    }
+
+    private static final String SHOP_LIST_TAG = "From staff portal shop list (";
+
+    /** Portal shop id (remarks la irukkum) -> illana mobile. Orey mobile vera portal shop odadhunaa thodaadhu. */
+    private Shop findPortalShop(String portalShopId, String mobile) {
+        if (!isBlank(portalShopId)) {
+            List<Shop> byId = shopRepository.findByRemarksContaining(SHOP_LIST_TAG + portalShopId.trim() + ",");
+            if (byId.size() == 1) return byId.get(0);
+        }
+        if (mobile == null) return null;
+        Shop s = shopRepository.findFirstByMobileNumber(mobile).orElse(null);
+        return s != null && s.getRemarks() != null && s.getRemarks().contains(SHOP_LIST_TAG) ? null : s;
     }
 
     /** SO / Admin portal la cancel panna. Bill pottaachunaa cancel panna mudiyaadhu. */
@@ -469,6 +531,11 @@ public class PortalOrderService {
     private void fillFromPush(PortalOrder o, PortalOrderPush p) {
         Distributor d = findDistributor(p.distributorId(), p.distributorMobile());
         o.setDistributor(d);
+        // DP maarunaa pazhaya DP oda shop link vendaam (bill thappaana DP shop ku poidum)
+        if (o.getShop() != null && (o.getShop().getDistributor() == null
+                || !o.getShop().getDistributor().getId().equals(d.getId()))) {
+            o.setShop(null);
+        }
         o.setPortalShopId(trimTo(p.portalShopId(), 80));
         o.setShopName(trimTo(p.shopName(), 150));
         o.setShopOwner(trimTo(p.shopOwner(), 100));
