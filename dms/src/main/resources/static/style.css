@@ -1036,3 +1036,23 @@ body.dark-mode .btn-close{ filter:invert(1) grayscale(1) brightness(2); }
 #section-mrp-stock .brisk-table td:nth-child(2){ width:20%; }
 #section-mrp-stock .brisk-table th:nth-child(3),
 #section-mrp-stock .brisk-table td:nth-child(3){ width:20%; }
+
+/* ---------- Printed bill: letterhead, invoice details, item table ---------- */
+#invoicePrintArea{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.bill-head{ display:flex; justify-content:space-between; align-items:center; gap:24px; }
+.bill-brand{ display:flex; align-items:center; gap:12px; flex:0 1 auto; }
+.bill-brand img{ height:84px; object-fit:contain; }
+.bill-brand h4{ color:#1e3a7b; letter-spacing:.5px; }
+.bill-contact{ text-align:right; font-size:12px; line-height:1.6; color:#334155; max-width:52%; text-wrap:balance; }
+.bill-contact b{ color:#1e3a7b; }
+.bill-rule{ height:5px; margin:12px 0 14px; background:#f07000; border-bottom:2px solid #1e3a7b; }
+.bill-title{ text-align:center; font-weight:700; letter-spacing:3px; color:#1e293b; margin:0 0 10px; }
+.bill-meta{ display:flex; border:1px solid #cbd5e1; border-radius:6px; margin-bottom:16px; }
+.bill-meta > div{ flex:1; padding:7px 12px; border-left:1px solid #cbd5e1; }
+.bill-meta > div:first-child{ border-left:0; }
+.bill-meta span{ display:block; font-size:11px; color:#64748b; }
+.bill-meta b{ font-size:13.5px; color:#1e293b; }
+#invoicePrintArea .bill-items{ font-size:12.5px; border:1px solid #cbd5e1; }
+#invoicePrintArea .bill-items th{ background:#1e3a7b !important; color:#fff !important; font-weight:600; }
+#invoicePrintArea .bill-items th, #invoicePrintArea .bill-items td{ border:1px solid #cbd5e1; padding:6px 8px; }
+#invoicePrintArea .bill-items th:nth-child(n+4), #invoicePrintArea .bill-items td:nth-child(n+4){ text-align:right; white-space:nowrap; }

@@ -19,7 +19,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <!-- Custom -->
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 
@@ -2005,31 +2005,27 @@
                 <div id="invoicePreviewView" class="d-none">
                     <div class="p-4" id="invoicePrintArea" style="font-family:'Segoe UI',Arial,sans-serif;font-size:13px;background:#fff;color:#1e293b;">
 
-                        <div class="row mb-3 pb-3" style="border-bottom:2px solid #eef1f6;">
-                            <div class="col-12 col-md-7">
-                                <div class="d-flex align-items-center gap-2 mb-2">
-                                    <img id="pvCompanyLogo" src="images/spartan-dynamic-logo.png" alt="logo" style="height:48px;object-fit:contain;">
-                                    <div id="pvCompanyNameBlock">
-                                        <h5 class="fw-700 mb-0" id="pvCompanyName" style="letter-spacing:.5px;">Brisk Traders</h5>
-                                        <p class="mb-0 small text-muted">Distributor Management System</p>
-                                    </div>
-                                </div>
-                                <p class="mb-0 small text-muted" id="pvCompanyAddress"><i class="fa-solid fa-location-dot me-1"></i>--</p>
-                                <p class="mb-0 small text-muted" id="pvCompanyGst"></p>
-                                <p class="mb-0 small text-muted" id="pvCompanyPhone"><i class="fa-solid fa-phone me-1"></i>--</p>
-                                <p class="mb-0 small text-muted" id="pvCompanyEmail"><i class="fa-solid fa-envelope me-1"></i>--</p>
-                                <p class="mb-0 small text-muted" id="pvCompanyWebsite"><i class="fa-solid fa-globe me-1"></i>--</p>
+                        <div class="bill-head">
+                            <div class="bill-brand">
+                                <img id="pvCompanyLogo" src="images/spartan-dynamic-logo.png" alt="logo">
+                                <div id="pvCompanyNameBlock"><h4 class="fw-700 mb-0" id="pvCompanyName">--</h4></div>
                             </div>
-                            <div class="col-12 col-md-5 text-md-end mt-3 mt-md-0">
-                                <h2 class="fw-700 mb-2" style="letter-spacing:1px;">INVOICE</h2>
-                                <span class="badge" style="background:#dbeafe;color:#1d4ed8;font-size:13px;padding:6px 12px;" id="pvInvoiceNo">INV-0000</span>
-                                <div class="mt-2 small">
-                                    <div class="d-flex justify-content-between"><span class="text-muted"><i class="fa-solid fa-calendar-days me-1"></i>Invoice Date</span><b id="pvInvoiceDate">--</b></div>
-                                    <div class="d-flex justify-content-between"><span class="text-muted"><i class="fa-solid fa-calendar-days me-1"></i>Due Date</span><b id="pvDueDate">--</b></div>
-                                    <div class="d-flex justify-content-between"><span class="text-muted"><i class="fa-solid fa-file-invoice me-1"></i>Invoice Type</span><b id="pvInvoiceType">--</b></div>
-                                    <div class="d-flex justify-content-between"><span class="text-muted"><i class="fa-solid fa-coins me-1"></i>Currency</span><b>INR (₹)</b></div>
-                                </div>
+                            <div class="bill-contact">
+                                <div id="pvCompanyAddress"></div>
+                                <div id="pvCompanyGst"></div>
+                                <div id="pvCompanyState"></div>
+                                <div id="pvCompanyPhone"></div>
+                                <div id="pvCompanyEmail"></div>
+                                <div id="pvCompanyWebsite"></div>
                             </div>
+                        </div>
+                        <div class="bill-rule"></div>
+                        <h4 class="bill-title">INVOICE</h4>
+                        <div class="bill-meta">
+                            <div><span>Invoice No.</span><b id="pvInvoiceNo">--</b></div>
+                            <div><span>Invoice Date</span><b id="pvInvoiceDate">--</b></div>
+                            <div><span>Due Date</span><b id="pvDueDate">--</b></div>
+                            <div><span>Invoice Type</span><b id="pvInvoiceType">--</b></div>
                         </div>
 
                         <div class="row g-3 mb-3">
@@ -2065,9 +2061,9 @@
                         </div>
 
                         <div class="table-responsive mb-3">
-                            <table class="table mb-0" style="font-size:12.5px;">
-                                <thead><tr style="background:#1d4ed8;color:#fff;">
-                                    <th class="rounded-start">#</th><th>Product Name</th><th>HSN/SAC</th><th>MRP (₹)</th><th>Qty Shipped</th><th>Qty Billed</th><th>Rate (₹)</th><th>Disc.%</th><th class="rounded-end">Amount (₹)</th>
+                            <table class="table mb-0 bill-items">
+                                <thead><tr>
+                                    <th>#</th><th>Product Name</th><th>HSN/SAC</th><th>MRP (₹)</th><th>Qty Shipped</th><th>Qty Billed</th><th>Rate (₹)</th><th>Disc.%</th><th>Amount (₹)</th>
                                 </tr></thead>
                                 <tbody id="pvItemsBody"></tbody>
                             </table>
@@ -2939,6 +2935,6 @@ Subject to local jurisdiction.</textarea></div>
 <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script defer src="script.js?v=12"></script>
+<script defer src="script.js?v=13"></script>
 </body>
 </html>
