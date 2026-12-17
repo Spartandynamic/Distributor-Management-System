@@ -468,6 +468,10 @@ loginForm.addEventListener("submit", async (e) => {
             fontSizePreference: payload.fontSizePreference || "medium",
             profileImage: payload.profileImage || null,
         });
+        // Someone was already signed in on this page: their lists (distributors,
+        // shops, invoices...) are still in memory and in the dropdowns. Start
+        // clean, so one login never sees another's data.
+        if (appWasOpened){ location.reload(); return; }
         enterApp();
     }catch(err){
         showToast("Login failed", err.message || "Invalid credentials.", "error");
@@ -541,7 +545,9 @@ function applyRoleVisibility(role){
     }
 }
 
+let appWasOpened = false;
 function enterApp(){
+    appWasOpened = true;
     const user = getCurrentUser();
     authWrapper.classList.add("d-none");
     appWrapper.classList.remove("d-none");
@@ -1544,7 +1550,7 @@ async function loadAndRenderBilledToMe(){
         tbody.innerHTML = rows.map(i => `<tr>
             <td class="fw-600">${escapeHtml(i.invoiceNumber || "\u2014")}</td>
             <td>${formatDate(i.invoiceDate)}</td>
-            <td>${escapeHtml(i.superStockistName || "Company (Admin)")}</td>
+            <td>${escapeHtml(i.invoiceLevel === "COMPANY_TO_SUPER_STOCKIST" ? "Spartan Dynamic Private Limited" : (i.superStockistName || "—"))}</td>
             <td>${formatCurrency(i.totalAmount)}</td>
             <td>${formatCurrency(i.paidAmount)}</td>
             <td>${formatCurrency(i.balanceAmount)}</td>
