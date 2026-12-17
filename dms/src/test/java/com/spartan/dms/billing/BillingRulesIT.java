@@ -120,6 +120,19 @@ class BillingRulesIT {
         stock(50, 50, 0);
     }
 
+    /** Admin typed Lalitha's bills for her: they are her sales, not bills she has to pay. */
+    @Test
+    void billsAdminEntersForASuperStockistAreTheSuperStockistsOwn() {
+        Long fromCompany = bill(req(CO, 50, null)).getId();
+        Long toDp = bill(req(SSDP, 10, null)).getId();               // both typed by admin
+        as("superstockist", "SUPER_STOCKIST");
+        Long typedBySs = bill(req(SSDP, 5, null)).getId();
+        List<Long> sales = web(() -> invoices.getAllInvoices().getData()).stream().map(InvoiceResponse::getId).toList();
+        List<Long> owed = web(() -> invoices.getInvoicesBilledToMe().getData()).stream().map(InvoiceResponse::getId).toList();
+        assertTrue(sales.containsAll(List.of(toDp, typedBySs))); assertFalse(sales.contains(fromCompany));
+        assertTrue(owed.contains(fromCompany)); assertFalse(owed.contains(toDp)); assertFalse(owed.contains(typedBySs));
+    }
+
     @Test
     void clientCannotChangePriceOrGst() {
         InvoiceRequest r = req(CO, 10, null);

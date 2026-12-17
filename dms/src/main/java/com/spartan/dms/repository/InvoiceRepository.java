@@ -59,16 +59,6 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
             "WHERE i.distributor.superStockist.id = :superStockistId ORDER BY i.invoiceDate DESC")
     List<Invoice> findByDistributorSuperStockistId(@Param("superStockistId") Long superStockistId);
 
-    // "Invoices I raised." Role-based visibility keys off WHO created the
-    // invoice, not which parties it sits between -- a Super Stockist's own
-    // list must not include the COMPANY_TO_SUPER_STOCKIST bill Admin
-    // raised against them, nor the DISTRIBUTOR_TO_SHOP invoices their
-    // distributors raised. Those are reachable through the separate
-    // "billed to me" view instead (see InvoiceService.billedToMe).
-    @Query("SELECT i FROM Invoice i LEFT JOIN FETCH i.shop LEFT JOIN FETCH i.distributor " +
-            "WHERE i.createdByUserId = :userId ORDER BY i.invoiceDate DESC, i.id DESC")
-    List<Invoice> findByCreatedByUserId(@Param("userId") Long userId);
-
     /* ---------- Shop scoping ---------- */
 
     @Query("SELECT i FROM Invoice i LEFT JOIN FETCH i.shop LEFT JOIN FETCH i.distributor " +

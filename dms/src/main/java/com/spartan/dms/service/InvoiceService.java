@@ -1204,55 +1204,44 @@ public class InvoiceService {
     }
 
     /**
-     * The invoice LIST each role sees: strictly the invoices that role
-     * actually raised. Admin is the global administrator and sees every
-     * invoice from every role; a Super Stockist sees only invoices they
-     * created, a Distributor only invoices they created. No peer ever sees
-     * another peer's invoices, and neither sees Admin's.
+     * The invoice LIST each role sees: the bills that party SELLS on. Admin
+     * sees every invoice; a Super Stockist sees their SUPER_STOCKIST_TO_DISTRIBUTOR
+     * bills, a Distributor their DISTRIBUTOR_TO_SHOP bills.
      *
-     * Deliberately creator-based (createdByUserId) rather than
-     * party-based: a Super Stockist is a *party* on the
-     * COMPANY_TO_SUPER_STOCKIST bill Admin raised against them, and a
-     * Distributor is a party on the SUPER_STOCKIST_TO_DISTRIBUTOR bill
-     * their Super Stockist raised, but neither of those belongs in "my
-     * invoices" -- they're purchases, not sales.
-     *
-     * Those inbound bills are NOT hidden entirely, or a party could never
-     * see or settle what they owe (PaymentService explicitly lets them pay
-     * exactly these): they're served by billedToMe() below, and
-     * assertInvoiceAccess() still admits them for detail/payment access.
+     * Goes by the bill's level, not by which login typed it: Admin often
+     * enters a Super Stockist's bills for them, and those are still the
+     * Super Stockist's own sales.
      */
     private List<Invoice> scopedInvoices() {
         if (securityUtils.isAdmin()) {
             return invoiceRepository.findAll();
         }
-        Long myUserId = securityUtils.getCurrentUser().getId();
-        return invoiceRepository.findByCreatedByUserId(myUserId);
+        return partyInvoices(securityUtils.isSuperStockist()
+                ? InvoiceLevel.SUPER_STOCKIST_TO_DISTRIBUTOR : InvoiceLevel.DISTRIBUTOR_TO_SHOP);
+    }
+
+    /** The current Super Stockist's or Distributor's bills of one level, newest first. */
+    private List<Invoice> partyInvoices(InvoiceLevel level) {
+        List<Invoice> mine = securityUtils.isSuperStockist()
+                ? invoiceRepository.findBySuperStockistId(securityUtils.getScopedSuperStockistId())
+                : invoiceRepository.findByDistributorId(securityUtils.getScopedDistributorId());
+        return mine.stream()
+                .filter(i -> i.getInvoiceLevel() == level)
+                .sorted(java.util.Comparator.comparing(Invoice::getInvoiceDate)
+                        .thenComparing(Invoice::getId).reversed())
+                .collect(Collectors.toList());
     }
 
     /**
-     * The mirror of scopedInvoices(): bills raised BY someone else that
-     * this party has to settle. Admin has none -- Company is the top of
-     * the chain and is never billed.
+     * The mirror of scopedInvoices(): the bills this party BUYS on and has
+     * to settle. Admin has none -- Company is the top of the chain.
      */
     public ApiResponse<List<InvoiceResponse>> getInvoicesBilledToMe() {
 
-        List<Invoice> entities;
-        if (securityUtils.isAdmin()) {
-            entities = java.util.Collections.emptyList();
-        } else if (securityUtils.isSuperStockist()) {
-            Long myId = securityUtils.getScopedSuperStockistId();
-            Long myUserId = securityUtils.getCurrentUser().getId();
-            entities = invoiceRepository.findBySuperStockistId(myId).stream()
-                    .filter(i -> !myUserId.equals(i.getCreatedByUserId()))
-                    .collect(Collectors.toList());
-        } else {
-            Long myId = securityUtils.getScopedDistributorId();
-            Long myUserId = securityUtils.getCurrentUser().getId();
-            entities = invoiceRepository.findByDistributorId(myId).stream()
-                    .filter(i -> !myUserId.equals(i.getCreatedByUserId()))
-                    .collect(Collectors.toList());
-        }
+        List<Invoice> entities = securityUtils.isAdmin()
+                ? java.util.Collections.emptyList()
+                : partyInvoices(securityUtils.isSuperStockist()
+                        ? InvoiceLevel.COMPANY_TO_SUPER_STOCKIST : InvoiceLevel.SUPER_STOCKIST_TO_DISTRIBUTOR);
 
         List<InvoiceResponse> invoices = attachItemsBulk(entities);
 
