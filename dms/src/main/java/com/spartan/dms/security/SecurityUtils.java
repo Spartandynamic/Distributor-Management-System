@@ -30,6 +30,7 @@ public class SecurityUtils {
     public static final String ROLE_ADMIN = "ADMIN";
     public static final String ROLE_SUPER_STOCKIST = "SUPER_STOCKIST";
     public static final String ROLE_DISTRIBUTOR = "DISTRIBUTOR";
+    public static final String ROLE_ACCOUNT_MANAGER = "ACCOUNT_MANAGER";
 
     /** Full User entity (with role + distributor eagerly loaded) for the caller. */
     public User getCurrentUser() {

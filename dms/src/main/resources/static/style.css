@@ -1056,3 +1056,6 @@ body.dark-mode .btn-close{ filter:invert(1) grayscale(1) brightness(2); }
 #invoicePrintArea .bill-items th{ background:#1e3a7b !important; color:#fff !important; font-weight:600; }
 #invoicePrintArea .bill-items th, #invoicePrintArea .bill-items td{ border:1px solid #cbd5e1; padding:6px 8px; }
 #invoicePrintArea .bill-items th:nth-child(n+4), #invoicePrintArea .bill-items td:nth-child(n+4){ text-align:right; white-space:nowrap; }
+
+/* 4 login types (Account Manager added): two per row so no label is cut */
+.role-tabs{ display:grid; grid-template-columns:1fr 1fr; }

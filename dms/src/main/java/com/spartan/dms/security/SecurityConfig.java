@@ -5,6 +5,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -61,6 +64,7 @@ public class SecurityConfig {
                                 "/payments.html",
                                 "/reports.html",
                                 "/settings.html",
+                                "/account-manager.html",
 
                                 // The DMS frontend keeps its assets flat at the
                                 // static root (style.css, script.js) rather than
@@ -118,7 +122,12 @@ public class SecurityConfig {
                         // their own distributor_id) and via @PreAuthorize on
                         // admin-only write endpoints (e.g. distributor/
                         // product/category management, report generation).
-                        .anyRequest().authenticated()
+                        // Account Manager: dp-care API mattum. Matha ella API um block
+                        // (many endpoints only check "logged in", so deny here).
+                        .requestMatchers("/api/v1/dp-care/**").hasAnyRole("ADMIN", "ACCOUNT_MANAGER")
+                        .anyRequest().access(AuthorizationManagers.allOf(
+                                AuthenticatedAuthorizationManager.authenticated(),
+                                AuthorizationManagers.not(AuthorityAuthorizationManager.hasRole("ACCOUNT_MANAGER"))))
                 )
                 .addFilterBefore(jwtAuthenticationFilter,
                         UsernamePasswordAuthenticationFilter.class)
