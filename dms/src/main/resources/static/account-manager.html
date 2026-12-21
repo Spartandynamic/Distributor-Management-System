@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Account Manager | Brisk DMS</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="js/call-page.css?v=1"></head><body>
+<header><div><h1>Account Manager</h1><small id="who"></small></div><span class="sp"></span><button id="back" hidden>← DMS</button><button id="out" hidden>Logout</button></header>
+<main id="app" hidden>
+ <div class="tiles" id="tiles"></div>
+ <div class="bar"><label>Super Stockist<select id="ss"></select></label><label class="wide">Search<input id="q" type="search" placeholder="DP name, phone or area"></label><button id="ref">Refresh</button></div>
+ <div class="bar"><label>Report from<input type="date" id="from"></label><label>To<input type="date" id="to"></label><button class="pr" id="pdf">Download call report PDF</button></div>
+ <div class="list" id="list"></div>
+</main>
+<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div>
+<script src="js/call-pdf.js?v=1"></script>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CALL={REACHED:"Spoke to DP",NO_ANSWER:"No answer",WRONG_NUMBER:"Wrong number",CALL_LATER:"Call later"};
+const ISS=["SO orders not accepted","Stock not received from SS","Stock mismatch","Billing problem","Login or app problem","Return pending","Payment problem","Product or price problem","Other"];
+let ALL=[],view="all";const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}},tok=ls("brisk_token");let me=null;try{me=JSON.parse(ls("brisk_user"))}catch(e){}
+const isAM=String((me&&me.role)||"").toUpperCase().replace("ROLE_","")==="ACCOUNT_MANAGER";
+const leave=()=>{try{localStorage.removeItem("brisk_token");localStorage.removeItem("brisk_user")}catch(e){}location.href="index.html"};
+async function api(p,body){let r;try{r=await fetch("/api/v1"+p,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+tok,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})}catch(e){throw new Error("No internet connection. Check it and try again.")}
+ if(r.status===401){leave();throw new Error("Please log in again.")}if(r.status===403)throw new Error("This login cannot open Account Manager.");
+ const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||"Server error "+r.status);return j.data}
+const toast=t=>{$("toast").textContent=t;$("toast").hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>$("toast").hidden=true,4000)};
+const fd=d=>d?new Date(d+"T00:00").toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}):"",ft=d=>new Date(d).toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}),rs=n=>"₹"+Number(n||0).toLocaleString("en-IN",{maximumFractionDigits:2});
+const ds=(n=0)=>{const d=new Date(Date.now()+n*864e5);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const V={all:["DPs",()=>true],pend:["With pending orders",d=>d.pending>0],issue:["With open issues",d=>d.openIssues>0],nostock:["No stock",d=>!(d.stockQty>0)],due:["Calls due",d=>d.last&&d.last.next&&d.last.next<=ds()]};
+const base=()=>{const q=$("q").value.trim().toLowerCase();return ALL.filter(d=>(!$("ss").value||(d.ss||"Not assigned")===$("ss").value)&&(!q||[d.name,d.person,d.mobile,d.area].some(t=>String(t||"").toLowerCase().includes(q))))};
+const lg=(l,act)=>`<div class="fb"><b>${esc([CALL[l.call],l.issue].filter(Boolean).join(" · "))}</b> ${l.issueStatus?`<span class="tag ${l.issueStatus==="OPEN"?"bad":"ok"}">${l.issueStatus==="OPEN"?"Open":"Solved"}</span>`:""}${l.remarks?`<div>${esc(l.remarks)}</div>`:""}${l.resolution?`<div>Solved: ${esc(l.resolution)} <span class="mut">(${esc(l.resolvedBy)}, ${ft(l.resolvedAt)})</span></div>`:""}<div class="mut">${esc(l.by)} · ${ft(l.at)}${l.next?" · Next call "+fd(l.next):""}</div>${act&&l.issueStatus==="OPEN"?`<button data-r="${l.id}">Mark solved</button>`:""}</div>`;
+function paint(){const b=base();$("tiles").innerHTML=Object.keys(V).map(k=>`<button class="tile" data-v="${k}" aria-pressed="${view===k}"><b>${b.filter(V[k][1]).length}</b><span>${V[k][0]}</span></button>`).join("");
+ $("list").innerHTML=b.filter(V[view][1]).sort((a,c)=>c.openIssues-a.openIssues||c.pending-a.pending||a.name.localeCompare(c.name)).map(d=>`<article class="card"><div class="top"><div><h2>${esc(d.name)}</h2><div class="mut">${esc([d.person,d.area].filter(Boolean).join(" · "))}</div></div>${d.openIssues?`<span class="tag bad">${d.openIssues} open issue${d.openIssues>1?"s":""}</span>`:""}</div>
+ <div class="mut">SS: ${esc(d.ss||"Not assigned")}</div>
+ <div>${d.pending?`<b>${d.pending} SO order${d.pending>1?"s":""} pending</b> <span class="mut">${rs(d.pendingValue)}, oldest ${fd(d.oldestPending)}</span>`:"No pending SO orders"}${d.accepted?` <span class="mut">· ${d.accepted} accepted, not billed</span>`:""}</div>
+ <div class="mut">${d.stockQty>0?`Stock: ${d.stockQty} pcs in ${d.stockProducts} products`:"No stock in DMS"} · Due to SS: ${rs(d.due)}</div>${d.last?lg(d.last):""}
+ <div class="acts">${d.mobile?`<a class="call" href="tel:${esc(d.mobile)}" aria-label="Call ${esc(d.name)}">Call ${esc(d.mobile)}</a>`:""}<button data-f="${d.id}">Add note</button><button data-d="${d.id}">Details</button></div></article>`).join("")||`<div class="none">No DPs match this filter.</div>`}
+async function load(){try{ALL=await api("/dp-care/distributors");const v=$("ss").value,L=[...new Set(ALL.map(d=>d.ss||"Not assigned"))].sort();$("ss").innerHTML=`<option value="">All</option>`+L.map(s=>`<option>${esc(s)}</option>`).join("");$("ss").value=L.includes(v)?v:"";paint()}catch(e){$("list").innerHTML=`<div class="none">${esc(e.message)}</div>`}}
+function form(d){const D=$("dlg");D.innerHTML=`<form class="dlg"><div><h2>${esc(d.name)}</h2><div class="mut">${esc(d.mobile)}${d.pending?" · "+d.pending+" pending orders":""}</div></div>
+ <fieldset><legend>Call result</legend><div class="opts">${Object.entries(CALL).map(([v,t])=>`<label><input type="radio" name="call" value="${v}"><span>${t}</span></label>`).join("")}</div></fieldset>
+ <label>Issue<select name="iss"><option value="">No issue</option>${ISS.map(c=>`<option>${c}</option>`).join("")}</select></label><label>Remarks<textarea name="rem" rows="3" maxlength="1000"></textarea></label><label>Next call date<input type="date" name="next" min="${ds()}"></label>
+ <div class="msg" role="alert"></div><div class="row2"><button type="button" data-x>Cancel</button><button class="pr">Save note</button></div></form>`;
+ const F=D.querySelector("form"),M=F.querySelector(".msg"),B=F.querySelector(".pr"),v=n=>new FormData(F).get(n)||null;F.querySelector("[data-x]").onclick=()=>D.close();
+ F.onsubmit=async e=>{e.preventDefault();if(!v("call"))return M.textContent="Choose the call result.";if(v("iss")&&!(v("rem")||"").trim())return M.textContent="Write what the problem is in Remarks.";if(v("call")==="CALL_LATER"&&!v("next"))return M.textContent="Choose the next call date.";
+  B.disabled=true;try{await api("/dp-care/calls",{distributorId:d.id,callStatus:v("call"),issueType:v("iss"),remarks:v("rem"),nextCall:v("next")});D.close();toast("Note saved");load()}catch(x){M.textContent=x.message;B.disabled=false}};D.showModal()}
+async function detail(id){try{const d=await api("/dp-care/distributors/"+id),D=$("dlg"),st=d.stock.filter(s=>s.qty>0);
+ D.innerHTML=`<div class="dlg"><h2>${esc(d.name)}</h2><b>Calls and issues</b><div class="hist">${d.log.map(l=>lg(l,1)).join("")||`<span class="mut">No calls yet.</span>`}</div>
+ <b>SO orders not billed (${d.orders.length})</b>${d.orders.length?`<table><tr><th>Date</th><th>Shop</th><th>SO</th><th>Amount</th></tr>${d.orders.map(o=>`<tr><td>${fd(o.date)}</td><td>${esc(o.shop)}</td><td>${esc(o.so||"")}</td><td>${rs(o.total)}</td></tr>`).join("")}</table>`:`<span class="mut">None.</span>`}
+ <b>Stock in DMS (${st.length} products)</b>${st.length?`<table>${st.map(s=>`<tr><td>${esc(s.product)}</td><td>${s.qty}</td></tr>`).join("")}</table>`:`<span class="mut">No stock.</span>`}<button data-x>Close</button></div>`;
+ D.onclick=e=>{if(e.target.closest("[data-x]"))return D.close();const b=e.target.closest("[data-r]");if(b)solve(id,b.dataset.r)};if(!D.open)D.showModal()}catch(e){toast(e.message)}}
+function solve(id,lid){const D=$("dlg");D.onclick=null;D.innerHTML=`<form class="dlg"><h2>Mark issue solved</h2><label>How was it solved?<textarea name="n" rows="3" maxlength="1000"></textarea></label><div class="msg" role="alert"></div><div class="row2"><button type="button" data-x>Cancel</button><button class="pr">Mark solved</button></div></form>`;
+ const F=D.querySelector("form");F.querySelector("[data-x]").onclick=()=>detail(id);F.onsubmit=async e=>{e.preventDefault();const B=F.querySelector(".pr");B.disabled=true;try{await api("/dp-care/issues/"+lid+"/resolve",{note:F.n.value});toast("Issue solved");load();detail(id)}catch(x){F.querySelector(".msg").textContent=x.message;B.disabled=false}}}
+$("dlg").onclose=()=>$("dlg").onclick=null;
+$("list").onclick=e=>{const b=e.target.closest("[data-f],[data-d]");if(!b)return;b.dataset.f?form(ALL.find(d=>d.id==b.dataset.f)):detail(b.dataset.d)};
+$("tiles").onclick=e=>{const b=e.target.closest("[data-v]");if(b){view=b.dataset.v;paint();document.querySelector(`[data-v="${view}"]`).focus()}};$("ss").onchange=paint;$("q").oninput=paint;$("ref").onclick=load;
+$("pdf").onclick=async()=>{const a=$("from").value,b=$("to").value;if(!a||!b)return toast("Choose the report dates.");$("pdf").disabled=true;try{const R=await api("/dp-care/report?from="+a+"&to="+b);if(!R.length)return toast("No calls on these dates.");await document.fonts.ready;
+ callPDF("dp-call-report-"+a+(a===b?"":"-to-"+b),"DP Call and Issue Report",[a===b?fd(a):fd(a)+" to "+fd(b),R.length+" calls",R.filter(l=>l.issue).length+" issues",R.filter(l=>l.issueStatus==="OPEN").length+" still open"].join("  ·  "),["Date","DP","Super Stockist","Call","Issue","Remarks","Status"],[10,17,13,11,14,24,18],
+ R.map(l=>[ft(l.at),l.dp+"\n"+l.mobile,l.ss||"Not assigned",CALL[l.call]+(l.next?"\nNext: "+fd(l.next):""),l.issue||"",(l.remarks||"")+"\nBy "+l.by,l.issueStatus==="OPEN"?"Open":l.issueStatus?"Solved: "+l.resolution:""]));toast("PDF downloaded")}catch(e){toast(e.message)}finally{$("pdf").disabled=false}};
+$("out").onclick=async()=>{try{await fetch("/api/v1/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+tok}})}catch(e){}leave()};$("back").onclick=()=>location.href="index.html";
+if(!tok)leave();else{$("who").textContent=((me&&me.fullName)||"")+(isAM?"":" · Admin");$("back").hidden=isAM;$("out").hidden=!isAM;$("from").value=$("to").value=ds();$("app").hidden=false;load()}
+</script></body></html>

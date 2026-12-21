@@ -405,7 +405,8 @@ let selectedLoginRole = "ADMIN";
 const ROLE_TAB_COPY = {
     ADMIN:       { title:"Admin console",      sub:"Sign in with your admin credentials",       headline:"One hub, every shop, always in sync.",        subCaption:"Stock, invoices and payments move through the same rail your distributors see in real time." },
     SUPER_STOCKIST: { title:"Super Stockist portal", sub:"Sign in to manage your assigned distributors", headline:"Your distributors. Your warehouse. One view.", subCaption:"Every Super Stockist sees only the distributors assigned to them — isolated by design." },
-    DISTRIBUTOR: { title:"Distributor portal", sub:"Sign in to manage your own shops & invoices", headline:"Your shops. Your invoices. Nobody else's.", subCaption:"Every distributor sees only their own network — isolated by design, never shared." }
+    DISTRIBUTOR: { title:"Distributor portal", sub:"Sign in to manage your own shops & invoices", headline:"Your shops. Your invoices. Nobody else's.", subCaption:"Every distributor sees only their own network — isolated by design, never shared." },
+    ACCOUNT_MANAGER: { title:"Account Manager", sub:"Sign in to call distributors and follow up issues", headline:"Every distributor, followed up.", subCaption:"Pending orders, stock and open issues for each distributor in one list." }
 };
 function setLoginRoleTab(role){
     selectedLoginRole = role;
@@ -451,6 +452,9 @@ loginForm.addEventListener("submit", async (e) => {
         }
         if (selectedLoginRole === "DISTRIBUTOR" && actualRole !== "DISTRIBUTOR"){
             throw new Error("This is not a distributor account. Switch to the correct tab to sign in.");
+        }
+        if (selectedLoginRole === "ACCOUNT_MANAGER" && actualRole !== "ACCOUNT_MANAGER"){
+            throw new Error("This is not an Account Manager account. Switch to the correct tab to sign in.");
         }
 
         setToken(payload.token);
@@ -547,8 +551,10 @@ function applyRoleVisibility(role){
 
 let appWasOpened = false;
 function enterApp(){
-    appWasOpened = true;
     const user = getCurrentUser();
+    // Account Manager has its own page; the DMS screens are not open to that role.
+    if (user && normalizeRole(user.role) === "ACCOUNT_MANAGER"){ location.replace("account-manager.html"); return; }
+    appWasOpened = true;
     authWrapper.classList.add("d-none");
     appWrapper.classList.remove("d-none");
     if (user){
@@ -2721,7 +2727,7 @@ const CRUD_CONFIG = {
             { key:"email", label:"Email (optional)", type:"email" },
             { key:"mobileNumber", label:"Mobile Number", type:"text", required:true, placeholder:"10-digit number starting 6-9" },
             { key:"password", label:"Password", type:"password", required:true, editHint:"Leave blank to keep the current password" },
-            { key:"role", label:"Role", type:"select", options:["DISTRIBUTOR","SUPER_STOCKIST","ADMIN"], required:true },
+            { key:"role", label:"Role", type:"select", options:["DISTRIBUTOR","SUPER_STOCKIST","ACCOUNT_MANAGER","ADMIN"], required:true },
             { key:"distributorId", label:"Distributor ID", type:"number", editHint:"Optional. Leave blank for a DISTRIBUTOR user and the matching Distributor profile is created automatically from the details above. Fill it in only to link this login to an existing Distributor record." },
             { key:"superStockistId", label:"Super Stockist ID", type:"number", editHint:"Optional. Leave blank for a SUPER_STOCKIST user and the matching Super Stockist profile is created automatically from the details above. Fill it in only to link this login to an existing record." },
             { key:"active", label:"Status", type:"select-bool", options:["Active","Inactive"] },

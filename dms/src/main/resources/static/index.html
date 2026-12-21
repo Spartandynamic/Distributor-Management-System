@@ -19,7 +19,7 @@
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
     <!-- Custom -->
-    <link rel="stylesheet" href="style.css?v=10">
+    <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -123,6 +123,9 @@
                 </button>
                 <button type="button" class="role-tab" data-role="DISTRIBUTOR" role="tab" aria-selected="false">
                     <i class="fa-solid fa-truck-field"></i> Distributor
+                </button>
+                <button type="button" class="role-tab" data-role="ACCOUNT_MANAGER" role="tab" aria-selected="false">
+                    <i class="fa-solid fa-headset"></i> Account Manager
                 </button>
             </div>
 
@@ -373,6 +376,7 @@
             <a href="#" class="nav-link" data-section="my-stock-ledger" data-exclusive-role="DISTRIBUTOR"><i class="fa-solid fa-book-open"></i><span>Stock Ledger</span></a>
             <a href="#" class="nav-link" data-section="dist-notifications" data-exclusive-role="DISTRIBUTOR"><i class="fa-solid fa-bell"></i><span>Notifications</span></a>
 
+            <a href="account-manager.html" class="nav-link" data-role-only="ADMIN"><i class="fa-solid fa-headset"></i><span>DP Calls and Issues</span></a>
             <a href="#" class="nav-link" data-section="approvals" data-role-only="ADMIN"><i class="fa-solid fa-user-check"></i><span>Registration Approval</span></a>
             <a href="#" class="nav-link" data-section="reports" data-role-only="ADMIN,DISTRIBUTOR,SUPER_STOCKIST"><i class="fa-solid fa-chart-line"></i><span>Reports</span></a>
             <a href="#" class="nav-link" data-section="sales-analysis" data-role-only="ADMIN,DISTRIBUTOR,SUPER_STOCKIST"><i class="fa-solid fa-magnifying-glass-chart"></i><span>Sales Analysis</span></a>
@@ -2935,6 +2939,6 @@ Subject to local jurisdiction.</textarea></div>
 <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script defer src="script.js?v=15"></script>
+<script defer src="script.js?v=16"></script>
 </body>
 </html>
