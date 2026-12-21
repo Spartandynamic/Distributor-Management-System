@@ -59,6 +59,12 @@ class AccountManagerIT {
         return om.readTree(r.body()).get("data");
     }
 
+    /** URL-level block: Spring's /error page turns the 403 into 401. Both mean closed; no data may come back. */
+    static void blocked(HttpResponse<String> r, String what) {
+        assertTrue(r.statusCode() == 401 || r.statusCode() == 403, what + " -> " + r.statusCode());
+        assertFalse(r.body().contains("\"success\":true"), what);
+    }
+
     @Test
     void callsAndIssuesWork() throws Exception {
         JsonNode row = null;
@@ -79,8 +85,8 @@ class AccountManagerIT {
     void everythingElseIsClosed() throws Exception {
         for (String p : new String[]{"users", "distributors", "shops", "products", "invoices", "payments", "portal-orders",
                 "product-requests", "stock-transfers", "warehouse/me", "dashboard", "notifications", "categories"})
-            assertEquals(403, call(am, "GET", "/api/v1/" + p, null).statusCode(), p);
-        assertEquals(403, call(am, "POST", "/api/v1/invoices", "{}").statusCode());
+            blocked(call(am, "GET", "/api/v1/" + p, null), p);
+        blocked(call(am, "POST", "/api/v1/invoices", "{}"), "create invoice");
         assertEquals(401, call(null, "GET", "/api/v1/dp-care/distributors", null).statusCode());
         assertEquals(200, call(null, "GET", "/account-manager.html", null).statusCode());
         assertEquals(200, call(null, "GET", "/js/call-pdf.js", null).statusCode());
@@ -93,8 +99,8 @@ class AccountManagerIT {
             assertEquals(200, call(admin, "GET", "/api/v1/" + p, null).statusCode(), p);
         assertEquals(200, call(ss, "GET", "/api/v1/invoices", null).statusCode());
         assertEquals(200, call(d, "GET", "/api/v1/portal-orders", null).statusCode());
-        assertEquals(403, call(ss, "GET", "/api/v1/dp-care/distributors", null).statusCode());
-        assertEquals(403, call(d, "GET", "/api/v1/dp-care/distributors", null).statusCode());
+        blocked(call(ss, "GET", "/api/v1/dp-care/distributors", null), "dp-care");
+        blocked(call(d, "GET", "/api/v1/dp-care/distributors", null), "dp-care");
         assertEquals(401, call(null, "GET", "/api/v1/invoices", null).statusCode());
     }
 }
