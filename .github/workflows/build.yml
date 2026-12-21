@@ -36,4 +36,4 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Compile and test
-        run: mvn -B package -Dtest='PortalShopMoveTest,BillingRulesIT'
+        run: mvn -B package -Dtest='PortalShopMoveTest,BillingRulesIT,AccountManagerIT'
