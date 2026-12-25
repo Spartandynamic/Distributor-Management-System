@@ -4119,14 +4119,48 @@ async function loadDistributorsForCurrentRole(){
     return loadAndRenderCrud("distributors");
 }
 
+// Admin sees every level's bills, so the list is split into SS / DP / Shop
+// tabs. Super Stockists and Distributors only ever get the bills they raised
+// themselves (one level), so they keep the single list without tabs.
+let activeInvoiceLevel = "COMPANY_TO_SUPER_STOCKIST";
+const INVOICE_PARTY_HEADS = {
+    COMPANY_TO_SUPER_STOCKIST: "Super Stockist",
+    SUPER_STOCKIST_TO_DISTRIBUTOR: "Distributor",
+    DISTRIBUTOR_TO_SHOP: "Shop"
+};
+function invoiceLevelOf(inv){ return inv.invoiceLevel || "DISTRIBUTOR_TO_SHOP"; }
+
+// Returns the level to show, or null when this login has no tabs.
+function syncInvoiceLevelTabs(){
+    const user = getCurrentUser();
+    const role = String((user && user.role) || "").toUpperCase().replace("ROLE_", "");
+    const isAdminRole = role === "ADMIN" || role === "SUPER_ADMIN";
+    const tabs = document.getElementById("invoiceLevelTabs");
+    tabs.classList.toggle("d-none", !isAdminRole);
+    tabs.querySelectorAll("[data-invoice-level]").forEach(btn => {
+        const level = btn.dataset.invoiceLevel;
+        btn.classList.toggle("active", level === activeInvoiceLevel);
+        btn.querySelector(".badge").textContent = STATE.invoices.filter(i => invoiceLevelOf(i) === level).length;
+    });
+    document.getElementById("invoicesPartyHead").textContent = isAdminRole
+        ? INVOICE_PARTY_HEADS[activeInvoiceLevel]
+        : (role === "SUPER_STOCKIST" ? "Distributor" : "Shop");
+    // An SS bill has no distributor, so that filter would only empty the list.
+    document.getElementById("invoicesDistributorFilter").classList.toggle("d-none",
+        isAdminRole && activeInvoiceLevel === "COMPANY_TO_SUPER_STOCKIST");
+    return isAdminRole ? activeInvoiceLevel : null;
+}
+
 function renderInvoicesList(){
+    const level = syncInvoiceLevelTabs();
     const term = (document.getElementById("invoicesSearch").value || "").toLowerCase();
     const statusFilter = document.getElementById("invoicesStatusFilter").value;
-    const distributorFilter = document.getElementById("invoicesDistributorFilter").value;
+    const distributorFilter = level === "COMPANY_TO_SUPER_STOCKIST" ? "" : document.getElementById("invoicesDistributorFilter").value;
     const dateFrom = document.getElementById("invoicesDateFrom").value;
     const dateTo = document.getElementById("invoicesDateTo").value;
     const rows = STATE.invoices.filter(inv => {
-        const matchesTerm = !term || String(inv.invoiceNumber||"").toLowerCase().includes(term) || String(inv.shopName||"").toLowerCase().includes(term);
+        if (level && invoiceLevelOf(inv) !== level) return false;
+        const matchesTerm = !term || String(inv.invoiceNumber||"").toLowerCase().includes(term) || invoicePartyLabel(inv).toLowerCase().includes(term);
         const matchesStatus = !statusFilter || normalizeStatusLabel(inv.paymentStatus) === statusFilter;
         const matchesDistributor = !distributorFilter || String(inv.distributorId ?? "") === distributorFilter;
         const invDate = inv.invoiceDate ? String(inv.invoiceDate).slice(0,10) : null;
@@ -4179,6 +4213,12 @@ function renderInvoicesList(){
     });
 }
 document.getElementById("invoicesSearch").addEventListener("input", renderInvoicesList);
+document.getElementById("invoiceLevelTabs").addEventListener("click", e => {
+    const btn = e.target.closest("[data-invoice-level]");
+    if (!btn) return;
+    activeInvoiceLevel = btn.dataset.invoiceLevel;
+    renderInvoicesList();
+});
 document.getElementById("invoicesStatusFilter").addEventListener("change", renderInvoicesList);
 document.getElementById("invoicesDistributorFilter").addEventListener("change", renderInvoicesList);
 document.getElementById("invoicesDateFrom").addEventListener("change", renderInvoicesList);
