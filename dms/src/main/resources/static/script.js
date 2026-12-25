@@ -4517,17 +4517,6 @@ function recalcInvoiceTotals(){
     document.getElementById("invGrandTotal").textContent = formatCurrency(t.grand);
 }
 
-/** nextInvoiceNumber — derives the next INV-#### from the highest number
- * currently loaded from the backend (not a local counter). */
-function nextInvoiceNumber(){
-    let max = 1042;
-    STATE.invoices.forEach(inv => {
-        const m = /INV-(\d+)/.exec(inv.invoiceNumber || "");
-        if (m) max = Math.max(max, Number(m[1]));
-    });
-    return "INV-" + (max + 1);
-}
-
 document.getElementById("saveInvoiceBtn").addEventListener("click", async () => {
     if (!currentInvoiceItems.length){ showToast("No items", "Add at least one invoice item.", "error"); return; }
 

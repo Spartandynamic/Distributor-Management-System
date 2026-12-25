@@ -39,6 +39,10 @@ class BillingRulesIT {
     @Autowired WarehouseRepository wh;
     @Autowired TransactionTemplate tx;
     @Autowired WarehouseService warehouse;
+    @Autowired InvoiceRepository invoiceRows;
+    @Autowired StockMovementRepository movements;
+    @Autowired com.spartan.dms.config.InvoiceCounterInitializer numbering;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     SuperStockist ss;
     Distributor dp;
@@ -235,6 +239,40 @@ class BillingRulesIT {
     void count(int qty, int before) {
         web(() -> warehouse.saveSuperStockistStockCount(ss.getId(), new StockCountRequest(
                 List.of(new StockCountRequest.Line(p.getId(), qty, before)))));
+    }
+
+    @Test
+    void eachLevelHasItsOwnNumberSeries() {
+        assertEquals("INVS-01", InvoiceService.formatInvoiceNumber(com.spartan.dms.enums.InvoiceLevel.COMPANY_TO_SUPER_STOCKIST, 1));
+        String s1 = bill(req(CO, 20, null)).getInvoiceNumber();
+        String d1 = bill(req(SSDP, 10, null)).getInvoiceNumber();
+        String s2 = bill(req(CO, 5, null)).getInvoiceNumber();
+        InvoiceRequest r = req(SHOP, 2, null); r.setShopId(newShop().getId());
+        String h1 = bill(r).getInvoiceNumber();
+        assertTrue(s1.matches("INVS-\\d{2,}"), s1); assertTrue(d1.matches("INVD-\\d{2,}"), d1); assertTrue(h1.matches("INVSH-\\d{2,}"), h1);
+        assertEquals(Integer.parseInt(s1.substring(5)) + 1, Integer.parseInt(s2.substring(5)));   // the DP bill in between used no SS number
+    }
+
+    /** Old INV-1001 style bills move to the new series once, and can still be deleted cleanly. */
+    @Test
+    void oldNumbersMoveToTheNewSeriesOnce() {
+        InvoiceResponse co = bill(req(CO, 20, null)), dpBill = bill(req(SSDP, 5, null));
+        String oldCo = "INV-" + System.nanoTime(), oldDp = "INV-" + System.nanoTime();
+        for (String[] x : new String[][]{{co.getInvoiceNumber(), oldCo}, {dpBill.getInvoiceNumber(), oldDp}}) {
+            jdbc.update("UPDATE invoices SET invoice_number = ? WHERE invoice_number = ?", x[1], x[0]);
+            jdbc.update("UPDATE stock_movements SET reference_id = ? WHERE reference_id = ?", x[1], x[0]);
+            jdbc.update("UPDATE product_ledger SET voucher_no = ? WHERE voucher_no = ?", x[1], x[0]);
+        }
+        numbering.run();
+        String newCo = invoiceRows.findById(co.getId()).orElseThrow().getInvoiceNumber();
+        String newDp = invoiceRows.findById(dpBill.getId()).orElseThrow().getInvoiceNumber();
+        assertTrue(newCo.startsWith("INVS-"), newCo); assertTrue(newDp.startsWith("INVD-"), newDp);
+        assertEquals(1, movements.findByReferenceTypeAndReferenceId("INVOICE", newCo).size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM product_ledger WHERE voucher_no IN (?, ?)", Integer.class, oldCo, oldDp));
+        numbering.run();                                              // a restart changes nothing
+        assertEquals(newCo, invoiceRows.findById(co.getId()).orElseThrow().getInvoiceNumber());
+        web(() -> invoices.deleteInvoice(co.getId()));
+        assertEquals(0, movements.findByReferenceTypeAndReferenceId("INVOICE", newCo).size());
     }
 
     @Test

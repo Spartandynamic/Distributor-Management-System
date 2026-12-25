@@ -15,8 +15,8 @@ public interface DocumentCounterRepository extends JpaRepository<DocumentCounter
     @Query("SELECT c FROM DocumentCounter c WHERE c.name = :name")
     Optional<DocumentCounter> lockByName(@Param("name") String name);
 
-    /** Highest INV-<n> already saved (0 when there is none). */
-    @Query(value = "SELECT COALESCE(MAX(CAST(SUBSTRING(invoice_number, 5) AS UNSIGNED)), 0) "
-            + "FROM invoices WHERE invoice_number LIKE 'INV-%'", nativeQuery = true)
-    long highestInvoiceNumber();
+    /** Highest number already saved for a prefix such as INVS- (0 when there is none). */
+    @Query(value = "SELECT COALESCE(MAX(CAST(SUBSTRING(invoice_number, CHAR_LENGTH(:prefix) + 1) AS UNSIGNED)), 0) "
+            + "FROM invoices WHERE invoice_number LIKE CONCAT(:prefix, '%')", nativeQuery = true)
+    long highestNumber(@Param("prefix") String prefix);
 }

@@ -63,7 +63,24 @@ public class InvoiceService {
     private final com.spartan.dms.repository.SalesReturnRepository salesReturnRepository;
     private final jakarta.persistence.EntityManager entityManager;
 
-    public static final String INVOICE_COUNTER = "INVOICE";
+    /** Each billing level has its own bill-number series: SS = INVS-01, DP = INVD-01, Shop = INVSH-01. */
+    public static String invoicePrefix(com.spartan.dms.enums.InvoiceLevel level) {
+        return switch (level) {
+            case COMPANY_TO_SUPER_STOCKIST -> "INVS-";
+            case SUPER_STOCKIST_TO_DISTRIBUTOR -> "INVD-";
+            case DISTRIBUTOR_TO_SHOP -> "INVSH-";
+        };
+    }
+
+    /** 1 -> INVS-01, 12 -> INVS-12, 100 -> INVS-100. */
+    public static String formatInvoiceNumber(com.spartan.dms.enums.InvoiceLevel level, long n) {
+        return invoicePrefix(level) + String.format("%02d", n);
+    }
+
+    /** Name of the level's row in document_counters. */
+    public static String invoiceCounter(com.spartan.dms.enums.InvoiceLevel level) {
+        return "INVOICE_" + level.name();
+    }
     private static final java.time.ZoneId INDIA = java.time.ZoneId.of("Asia/Kolkata");
 
     @org.springframework.transaction.annotation.Transactional
@@ -114,7 +131,7 @@ public class InvoiceService {
         // outside its view -- invoice_number is unique across ALL
         // invoices. Always assign it here, server-side, against the real
         // full table, ignoring whatever the client sent.
-        invoice.setInvoiceNumber(generateUniqueInvoiceNumber());
+        invoice.setInvoiceNumber(generateUniqueInvoiceNumber(level));
 
         switch (level) {
             case COMPANY_TO_SUPER_STOCKIST -> {
@@ -1261,15 +1278,16 @@ public class InvoiceService {
      * shop). Never NPEs on a null distributor/superStockist now that both
      * are legitimately null depending on invoiceLevel.
      */
-    // Next INV-<n>. The counter row stays locked until this bill is saved, so
+    // Next number of the level's own series. The counter row stays locked until this bill is saved, so
     // bills made at the same moment queue up instead of colliding.
-    private String generateUniqueInvoiceNumber() {
-        com.spartan.dms.entity.DocumentCounter counter = documentCounterRepository.lockByName(INVOICE_COUNTER)
-                .orElseGet(() -> new com.spartan.dms.entity.DocumentCounter(INVOICE_COUNTER,
-                        Math.max(1000L, documentCounterRepository.highestInvoiceNumber())));
+    private String generateUniqueInvoiceNumber(com.spartan.dms.enums.InvoiceLevel level) {
+        String name = invoiceCounter(level);
+        com.spartan.dms.entity.DocumentCounter counter = documentCounterRepository.lockByName(name)
+                .orElseGet(() -> new com.spartan.dms.entity.DocumentCounter(name,
+                        documentCounterRepository.highestNumber(invoicePrefix(level))));
         counter.setLastValue(counter.getLastValue() + 1);
         documentCounterRepository.save(counter);
-        return "INV-" + counter.getLastValue();
+        return formatInvoiceNumber(level, counter.getLastValue());
     }
 
     private void assertInvoiceAccess(Invoice invoice) {
