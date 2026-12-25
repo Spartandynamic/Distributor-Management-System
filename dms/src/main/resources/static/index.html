@@ -1923,6 +1923,12 @@
 
                 <div id="invoiceListView">
                     <div class="glass-card table-card">
+                        <!-- Admin only: each billing level has its own list -->
+                        <ul class="nav nav-tabs px-3 pt-3 d-none" id="invoiceLevelTabs">
+                            <li class="nav-item"><button type="button" class="nav-link active" data-invoice-level="COMPANY_TO_SUPER_STOCKIST">SS Invoices <span class="badge bg-secondary ms-1">0</span></button></li>
+                            <li class="nav-item"><button type="button" class="nav-link" data-invoice-level="SUPER_STOCKIST_TO_DISTRIBUTOR">DP Invoices <span class="badge bg-secondary ms-1">0</span></button></li>
+                            <li class="nav-item"><button type="button" class="nav-link" data-invoice-level="DISTRIBUTOR_TO_SHOP">Shop Invoices <span class="badge bg-secondary ms-1">0</span></button></li>
+                        </ul>
                         <div class="table-toolbar">
                             <div class="topbar-search sm"><i class="fa-solid fa-magnifying-glass"></i><input type="text" id="invoicesSearch" placeholder="Search invoices..."></div>
                             <select class="form-select form-select-sm w-auto" id="invoicesStatusFilter">
@@ -1934,7 +1940,7 @@
                         </div>
                         <div class="table-responsive">
                             <table class="table brisk-table">
-                                <thead><tr><th>Invoice #</th><th>Shop</th><th>Date</th><th>Amount</th><th>Payment Status</th><th class="text-end">Actions</th></tr></thead>
+                                <thead><tr><th>Invoice #</th><th id="invoicesPartyHead">Shop</th><th>Date</th><th>Amount</th><th>Payment Status</th><th class="text-end">Actions</th></tr></thead>
                                 <tbody id="invoicesTableBody"></tbody>
                             </table>
                         </div>
@@ -2939,6 +2945,6 @@ Subject to local jurisdiction.</textarea></div>
 <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script defer src="script.js?v=16"></script>
+<script defer src="script.js?v=17"></script>
 </body>
 </html>
