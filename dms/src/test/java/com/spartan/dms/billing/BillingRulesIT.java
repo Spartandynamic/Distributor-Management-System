@@ -137,6 +137,29 @@ class BillingRulesIT {
         assertTrue(owed.contains(fromCompany)); assertFalse(owed.contains(toDp)); assertFalse(owed.contains(typedBySs));
     }
 
+    List<PortalOrderService.DpStockRow> received() {
+        return web(() -> portalOrders.dpStockSince(today()).getData()).stream().filter(r -> r.distributorId().equals(dp.getId())).toList();
+    }
+
+    /** Staff portal DP stock: shipped pieces of SS bills; deleted bills and shop bills never count. */
+    @Test
+    void portalGetsThePiecesADpReceived() {
+        bill(req(CO, 50, null));
+        assertTrue(received().isEmpty());
+        InvoiceRequest back = req(SSDP, 12, 13); back.setInvoiceDate(today().minusDays(3));
+        InvoiceResponse b = bill(back);
+        assertEquals(1, received().size());
+        PortalOrderService.DpStockRow r = received().get(0);
+        eq("13", r.quantity()); assertEquals(p.getId(), r.productId()); assertEquals(b.getInvoiceNumber(), r.voucherNo());
+        assertEquals(today(), r.date());                              // back-dated bill never changes older days
+        InvoiceRequest shop = req(SHOP, 4, null); shop.setShopId(newShop().getId());
+        bill(shop);
+        eq("13", received().get(0).quantity());
+        web(() -> invoices.deleteInvoice(b.getId()));
+        assertTrue(received().isEmpty());
+        assertTrue(web(() -> portalOrders.dpStockSince(today().plusDays(1)).getData()).isEmpty());
+    }
+
     @Test
     void clientCannotChangePriceOrGst() {
         InvoiceRequest r = req(CO, 10, null);

@@ -26,6 +26,7 @@ import java.util.Map;
  *   GET  /api/v1/integration/portal/sync/orders/lookup?ids=A1,A2
  *   POST /api/v1/integration/portal/sync/shops/distributor   -> portal la shop DP maarunaa DMS shop la-um maatha
  *   GET  /api/v1/integration/portal/sync/primary?since=...  -> SS -> DP bills (Primary)
+ *   GET  /api/v1/integration/portal/sync/dp-stock?from=2026-12-28 -> DP ku vandha stock (product pcs)
  */
 @RestController
 @RequestMapping("/api/v1/integration/portal/sync")
@@ -82,5 +83,11 @@ public class PortalSyncController {
     public ResponseEntity<ApiResponse<List<PrimaryBill>>> primary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime since) {
         return ResponseEntity.ok(service.primarySince(since));
+    }
+
+    @GetMapping("/dp-stock")
+    public ResponseEntity<ApiResponse<List<DpStockRow>>> dpStock(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) java.time.LocalDate from) {
+        return ResponseEntity.ok(service.dpStockSince(from));
     }
 }
