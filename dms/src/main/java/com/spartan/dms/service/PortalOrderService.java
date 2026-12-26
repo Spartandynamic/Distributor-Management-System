@@ -45,6 +45,7 @@ public class PortalOrderService {
     private final SecurityUtils securityUtils;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final ProductLedgerRepository productLedgerRepository;
 
     // ------------------------------------------------------------------
     // Request / response shapes
@@ -291,6 +292,44 @@ public class PortalOrderService {
                         i.getTotalAmount(), i.getInvoiceStatus(), i.getUpdatedAt()))
                 .toList();
         return ok("OK", list);
+    }
+
+    /** One DP + product + voucher: net pieces received from the SS side (minus = returned to SS). */
+    public record DpStockRow(Long distributorId, LocalDate date, Long productId, String productName,
+                             BigDecimal quantity, String voucherNo) {}
+
+    /**
+     * DP ku vandha stock (SS -> DP bill, stock transfer; SS ku return = minus), 'from' naal la irundhu DMS la potta entries mattum.
+     * Bill delete / edit aanaa andha bill number la ye kazhichidum, so net 0 aana bill varaadhu.
+     * DP -> shop bill inga varaadhu: portal la SO order ey stock ah kuraikkum.
+     */
+    @Transactional(readOnly = true)
+    public ApiResponse<List<DpStockRow>> dpStockSince(LocalDate from) {
+        if (from == null) throw new BadRequestException("from is required");
+        Map<String, List<ProductLedger>> byVoucher = new LinkedHashMap<>();
+        for (ProductLedger l : productLedgerRepository.findDistributorReceiptsSince(from.atStartOfDay())) {
+            byVoucher.computeIfAbsent(l.getDistributor().getId() + "|" + l.getProduct().getId() + "|" + l.getVoucherNo(),
+                    k -> new ArrayList<>()).add(l);
+        }
+        List<DpStockRow> out = new ArrayList<>();
+        for (List<ProductLedger> rows : byVoucher.values()) {
+            // 'from' ku munnaadi potta bill ah ippo delete pannaa reversal mattum varum -> portal la andha bill eh illa
+            if (rows.get(0).getTransactionType() == com.spartan.dms.enums.LedgerTransactionType.STOCK_ADJUSTMENT) continue;
+            BigDecimal net = BigDecimal.ZERO;
+            for (ProductLedger l : rows) net = net.add(l.getInQuantity()).subtract(l.getOutQuantity());
+            if (net.signum() == 0) continue;
+            // kadaisiya potta bill oda date (reversal date illa)
+            LocalDate date = from;
+            for (ProductLedger l : rows) {
+                if (l.getTransactionType() != com.spartan.dms.enums.LedgerTransactionType.STOCK_ADJUSTMENT) {
+                    date = l.getTransactionDateTime().toLocalDate();
+                }
+            }
+            ProductLedger f = rows.get(0);
+            out.add(new DpStockRow(f.getDistributor().getId(), date.isBefore(from) ? from : date,
+                    f.getProduct().getId(), f.getProduct().getProductName(), net, f.getVoucherNo()));
+        }
+        return ok("OK", out);
     }
 
     /** Staff portal DP login -> DMS login (adhe password). passwordHash = portal BCrypt hash. */

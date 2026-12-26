@@ -96,4 +96,12 @@ public interface ProductLedgerRepository extends JpaRepository<ProductLedger, Lo
     java.util.List<ProductLedger> findLatestForShop(@Param("productId") Long productId,
                                                       @Param("shopId") Long shopId,
                                                       org.springframework.data.domain.Pageable limit);
+
+    // Goods that reached (or left) a DP from the Super Stockist side since a
+    // moment: SS bills, stock transfers, returns to the SS and their
+    // reversals. Shop sales / shop returns always carry a shop, so they are out.
+    @Query("SELECT pl FROM ProductLedger pl JOIN FETCH pl.product JOIN FETCH pl.distributor " +
+           "WHERE pl.ownerType = com.spartan.dms.enums.OwnerType.DISTRIBUTOR " +
+           "AND pl.shop IS NULL AND pl.createdAt >= :from ORDER BY pl.id")
+    java.util.List<ProductLedger> findDistributorReceiptsSince(@Param("from") java.time.LocalDateTime from);
 }

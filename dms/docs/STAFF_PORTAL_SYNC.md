@@ -33,6 +33,7 @@ Base: `https://dms.spartandynamic.com/api/v1/integration/portal/sync`
 | GET | `/orders/lookup?ids=ORD1,ORD2` | Fetch specific orders |
 | POST | `/shops/distributor` | `[{ "portalShopId", "shopMobile", "distributorId" }]`. Shop changed to another DP in the portal: moves the DMS shop too. Never creates a shop |
 | GET | `/primary?since=…` | SS → DP bills (Primary) changed after that time |
+| GET | `/dp-stock?from=2026-12-28` | Pieces each DP received from the SS (bills, transfers; returns are minus), one row per DP + product + voucher, for entries made in DMS on or after `from`. Deleted bills disappear. DP → shop bills are not included |
 
 ### POST /orders body
 
