@@ -2471,10 +2471,16 @@ function renderSoOrders(){
         }
         if (o.status === "PENDING" || o.status === "ACCEPTED"){
             action += `<button class="btn btn-sm btn-primary me-1" data-so-bill="${o.id}">Bill</button>
+                       <button class="btn btn-sm btn-outline-primary me-1" data-so-photobill="${o.id}" title="Hand-written bill: add its photo and bill it here"><i class="fa-solid fa-camera"></i> Photo bill</button>
                        <button class="btn btn-sm btn-outline-danger" data-so-reject="${o.id}">Reject</button>`;
         }
         if (o.status === "BILLED"){
             action += `<button class="btn btn-sm btn-success" data-so-deliver="${o.id}">Delivered</button>`;
+        }
+        if (o.hasBillPhoto){
+            action += `<button class="btn btn-sm btn-outline-secondary ms-1" data-so-photo-view="${o.id}"><i class="fa-solid fa-image"></i> Bill photo</button>`;
+        } else if (o.status === "BILLED" || o.status === "DELIVERED"){
+            action += `<button class="btn btn-sm btn-outline-secondary ms-1" data-so-photo-add="${o.id}"><i class="fa-solid fa-camera"></i> Add photo</button>`;
         }
         const itemCount = (o.items || []).length;
         return `<tr>
@@ -2488,7 +2494,7 @@ function renderSoOrders(){
             <td class="text-end">${o.billedAmount != null ? formatCurrency(o.billedAmount) : "—"}</td>
             <td><span class="badge ${SO_STATUS_BADGE[o.status] || "bg-secondary"}">${escapeHtml(o.status)}</span>
                 ${o.dpNote ? `<div class="small text-muted">${escapeHtml(o.dpNote)}</div>` : ""}</td>
-            <td class="text-end text-nowrap">${action}</td>
+            <td class="text-end"><div class="d-flex flex-wrap justify-content-end" style="min-width:190px;row-gap:4px">${action}</div></td>
         </tr>`;
     }).join("") || `<tr><td colspan="10" class="text-center text-muted py-4">No SO orders here.</td></tr>`;
 
@@ -2499,6 +2505,9 @@ function renderSoOrders(){
     body.querySelectorAll("[data-so-deliver]").forEach(b => b.addEventListener("click", () => soOrderSimpleAction(Number(b.dataset.soDeliver), "deliver")));
     body.querySelectorAll("[data-so-reject]").forEach(b => b.addEventListener("click", () => openSoOrderReject(Number(b.dataset.soReject))));
     body.querySelectorAll("[data-so-bill]").forEach(b => b.addEventListener("click", () => openSoOrderBill(Number(b.dataset.soBill))));
+    body.querySelectorAll("[data-so-photobill]").forEach(b => b.addEventListener("click", () => openSoOrderBill(Number(b.dataset.soPhotobill), true)));
+    body.querySelectorAll("[data-so-photo-view]").forEach(b => b.addEventListener("click", () => viewSoBillPhoto(Number(b.dataset.soPhotoView))));
+    body.querySelectorAll("[data-so-photo-add]").forEach(b => b.addEventListener("click", () => pickSoBillPhoto(Number(b.dataset.soPhotoAdd))));
 }
 
 function soOrderById(id){ return SO_ORDERS_CACHE.find(o => o.id === id); }
@@ -2529,6 +2538,62 @@ async function soOrderSimpleAction(id, action){
     }
 }
 
+/* ---- Bill photo (proof) ---- */
+function viewSoBillPhoto(id){
+    return openProofPreview(ENDPOINTS.portalOrders + "/" + id + "/bill-photo", "Bill photo");
+}
+
+// Phone camera photos are often 5-12 MB: shrink to a readable JPEG before sending.
+async function shrinkBillPhoto(file){
+    if (!file.type.startsWith("image/")) return file;
+    const url = URL.createObjectURL(file);
+    try{
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(r => canvas.toBlob(r, "image/jpeg", 0.85));
+        return blob ? new File([blob], file.name.replace(/\.[^.]*$/, "") + ".jpg", { type:"image/jpeg" }) : file;
+    }catch(e){
+        return file; // browser can't read it: the server checks the type and size
+    }finally{
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function uploadSoBillPhoto(id, file){
+    const fd = new FormData();
+    fd.append("file", await shrinkBillPhoto(file));
+    return apiRequestMultipart(ENDPOINTS.portalOrders + "/" + id + "/bill-photo", fd);
+}
+
+function pickSoBillPhoto(id){
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*,application/pdf";
+    input.addEventListener("change", async () => {
+        if (!input.files[0]) return;
+        showSpinner();
+        try{
+            await uploadSoBillPhoto(id, input.files[0]);
+            showToast("Bill photo saved", "The photo is saved with this order.", "success");
+            await loadAndRenderSoOrders();
+        }catch(err){
+            showApiError(err, "Could not save the bill photo");
+        }finally{
+            hideSpinner();
+        }
+    });
+    input.click();
+}
+
 function openSoOrderView(id){
     const o = soOrderById(id);
     if (!o) return;
@@ -2551,9 +2616,14 @@ function openSoOrderView(id){
                 </div>
                 <table class="table table-sm"><thead><tr><th>Product</th><th class="text-end">Ordered</th><th class="text-end">SO rate</th><th class="text-end">Billed</th></tr></thead><tbody>${items}</tbody></table>
                 <div class="text-end fw-600">Order amount: ${formatCurrency(o.orderTotal)}</div>
+                ${o.hasBillPhoto ? `<div class="small mt-2"><b>Bill photo:</b> added by ${escapeHtml(o.billPhotoBy || "")} on ${formatDate(o.billPhotoAt)}</div>` : ""}
             </div>
-            <div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button></div>
+            <div class="modal-footer">${o.hasBillPhoto ? `<button class="btn btn-outline-primary me-auto" id="soViewChangePhoto">Change bill photo</button>` : ""}<button class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button></div>
         </div></div></div>`);
+    document.getElementById("soViewChangePhoto")?.addEventListener("click", () => {
+        bootstrap.Modal.getInstance(document.getElementById("soOrderViewModal"))?.hide();
+        pickSoBillPhoto(id);
+    });
 }
 
 function openSoOrderReject(id){
@@ -2588,7 +2658,7 @@ function openSoOrderReject(id){
     });
 }
 
-async function openSoOrderBill(id){
+async function openSoOrderBill(id, photoNeeded = false){
     const o = soOrderById(id);
     if (!o) return;
     showSpinner();
@@ -2619,6 +2689,13 @@ async function openSoOrderBill(id){
             <div class="modal-header"><h5 class="modal-title">Bill SO order — ${escapeHtml(o.shopName)}</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
             <div class="modal-body">
                 <div class="mb-3">
+                    <label class="form-label" for="soBillPhoto">Bill photo (proof)${photoNeeded && !o.hasBillPhoto ? ` <span class="text-danger">*</span>` : ` <span class="text-muted">optional</span>`}</label>
+                    <input type="file" class="form-control" id="soBillPhoto" accept="image/*,application/pdf">
+                    ${o.hasBillPhoto ? `<div class="form-text">A photo is already saved for this order. Choose a file only to replace it.</div>` : ""}
+                    <img id="soBillPhotoPreview" class="d-none mt-2" alt="Bill photo preview" style="max-width:100%;max-height:45vh;border-radius:8px">
+                    ${photoNeeded ? `<div class="form-text">Set every Bill qty below to match the photo. Put 0 for items that are not in the bill.</div>` : ""}
+                </div>
+                <div class="mb-3">
                     <label class="form-label">Bill to shop</label>
                     <select class="form-select" id="soBillShop">${shopOptions}</select>
                     <div class="form-text">Shop isn't in DMS yet? Leave "Auto" — it is created from the SO's shop details (needs a valid mobile).</div>
@@ -2637,7 +2714,22 @@ async function openSoOrderBill(id){
             </div>
         </div></div></div>`);
 
+    const photoInput = document.getElementById("soBillPhoto");
+    let photoSaved = null; // file already uploaded: a retry after a billing error doesn't send it again
+    let previewUrl = null;
+    photoInput.addEventListener("change", () => {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        const f = photoInput.files[0];
+        const isImg = !!f && f.type.startsWith("image/");
+        previewUrl = isImg ? URL.createObjectURL(f) : null;
+        const prev = document.getElementById("soBillPhotoPreview");
+        prev.classList.toggle("d-none", !isImg);
+        if (isImg) prev.src = previewUrl; else prev.removeAttribute("src");
+    });
+
     document.getElementById("soBillConfirm").addEventListener("click", async () => {
+        const photo = photoInput.files[0] || null;
+        if (photoNeeded && !photo && !o.hasBillPhoto){ showToast("Bill photo needed", "Add the photo of the bill first.", "error"); return; }
         const rowsEls = [...document.querySelectorAll("#soBillLines tr[data-item-id]")];
         const billLines = rowsEls.map(tr => ({
             itemId: Number(tr.dataset.itemId),
@@ -2650,6 +2742,11 @@ async function openSoOrderBill(id){
         const shopVal = document.getElementById("soBillShop").value;
         showSpinner();
         try{
+            if (photo && photo !== photoSaved){
+                await uploadSoBillPhoto(id, photo);
+                photoSaved = photo;
+                o.hasBillPhoto = true;
+            }
             const res = await apiRequest(ENDPOINTS.portalOrders + "/" + id + "/bill", { method:"POST", body:{
                 shopId: shopVal ? Number(shopVal) : null,
                 note: document.getElementById("soBillNote").value.trim() || null,
@@ -5090,7 +5187,7 @@ async function fetchProofBlobUrl(path){
 
 // PDFs can't render inside the <img> preview modal, so those open in a new
 // tab; images use the existing "Payment Proof" preview modal.
-async function openProofPreview(path){
+async function openProofPreview(path, title = "Payment Proof"){
     if (!path) return;
     let result;
     try{
@@ -5105,6 +5202,7 @@ async function openProofPreview(path){
         window.open(blobUrl, "_blank");
         return;
     }
+    document.getElementById("proofPreviewTitle").textContent = title;
     document.getElementById("proofPreviewImage").src = blobUrl;
     new bootstrap.Modal(document.getElementById("proofPreviewModal")).show();
 }

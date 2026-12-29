@@ -53,7 +53,8 @@ public class WebConfig implements WebMvcConfigurer {
                 .addResolver(new PathResourceResolver() {
                     @Override
                     protected Resource getResource(String resourcePath, org.springframework.core.io.Resource location) throws java.io.IOException {
-                        if (resourcePath.startsWith("paymentproofs/")) {
+                        // billphotos/ = SO order bill photos, served by PortalOrderController with an owner check
+                        if (resourcePath.startsWith("paymentproofs/") || resourcePath.startsWith("billphotos/")) {
                             return null; // 404 -- must go through the access-controlled endpoint
                         }
                         return super.getResource(resourcePath, location);

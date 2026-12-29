@@ -14,6 +14,7 @@ import com.spartan.dms.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,6 +47,7 @@ public class PortalOrderService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final ProductLedgerRepository productLedgerRepository;
+    private final com.spartan.dms.util.FileUploadUtil fileUploadUtil;
 
     // ------------------------------------------------------------------
     // Request / response shapes
@@ -95,7 +97,8 @@ public class PortalOrderService {
             String paymentStatus, String invoiceStatus, List<InvoiceLineView> invoiceItems,
             LocalDateTime createdAt, LocalDateTime acceptedAt, LocalDateTime billedAt,
             LocalDateTime deliveredAt, LocalDateTime closedAt, LocalDateTime updatedAt,
-            List<ItemView> items) {}
+            List<ItemView> items,
+            boolean hasBillPhoto, String billPhotoBy, LocalDateTime billPhotoAt) {}
 
     public record DistributorView(Long id, String distributorName, String contactPerson, String mobileNumber,
                                   String city, String district, String address, Boolean active,
@@ -551,6 +554,49 @@ public class PortalOrderService {
         return ok("Bill created: " + invoice.getInvoiceNumber(), toView(o));
     }
 
+    private static final List<String> BILL_PHOTO_TYPES =
+            List.of("image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf");
+    private static final long BILL_PHOTO_MAX_BYTES = 5L * 1024 * 1024;
+
+    public record BillPhoto(byte[] bytes, String fileName, String contentType) {}
+
+    /**
+     * Bill photo (proof). Status / stock maaraadhu: bill() dhaan bill podum.
+     * Thirumba upload pannaa pudhu photo kaattum; pazhaya file disk la irukkum (path audit log la).
+     */
+    @Transactional
+    public ApiResponse<OrderView> uploadBillPhoto(Long id, MultipartFile file) {
+        PortalOrder o = loadForCurrentUser(id);
+        if (o.getStatus() == PortalOrderStatus.REJECTED || o.getStatus() == PortalOrderStatus.CANCELLED) {
+            throw new BadRequestException("This order is " + o.getStatus() + " — a bill photo cannot be added");
+        }
+        var stored = fileUploadUtil.uploadFile(file, "billphotos", BILL_PHOTO_TYPES, BILL_PHOTO_MAX_BYTES);
+        String old = o.getBillPhotoPath();
+        String name = trimTo(file.getOriginalFilename(), 150);
+        User u = securityUtils.getCurrentUser();
+        o.setBillPhotoPath(stored.relativePath());
+        o.setBillPhotoName(name != null ? name : "bill-photo");
+        o.setBillPhotoType(file.getContentType());
+        o.setBillPhotoBy(trimTo(nz(u.getFullName(), u.getUsername()), 100));
+        o.setBillPhotoAt(LocalDateTime.now());
+        o = orderRepository.save(o);
+        auditLogService.log("UPDATE", "PORTAL_ORDER", o.getId(), "Bill photo "
+                + (old == null ? "added" : "replaced (old: " + old + ")") + " for SO order " + o.getPortalOrderId());
+        return ok("Bill photo saved", toView(o));
+    }
+
+    @Transactional(readOnly = true)
+    public BillPhoto billPhoto(Long id) {
+        PortalOrder o = loadForCurrentUser(id);
+        if (o.getBillPhotoPath() == null) throw new ResourceNotFoundException("No bill photo for this order");
+        try {
+            return new BillPhoto(java.nio.file.Files.readAllBytes(fileUploadUtil.getFile(o.getBillPhotoPath())),
+                    o.getBillPhotoName(), o.getBillPhotoType());
+        } catch (java.io.IOException e) {
+            throw new ResourceNotFoundException("Bill photo file is missing from storage");
+        }
+    }
+
     @Transactional
     public ApiResponse<OrderView> deliver(Long id) {
         PortalOrder o = loadForCurrentUser(id);
@@ -794,7 +840,8 @@ public class PortalOrderService {
                 inv != null ? inv.getInvoiceStatus() : null,
                 invLines,
                 o.getCreatedAt(), o.getAcceptedAt(), o.getBilledAt(), o.getDeliveredAt(), o.getClosedAt(), upd,
-                items);
+                items,
+                o.getBillPhotoPath() != null, o.getBillPhotoBy(), o.getBillPhotoAt());
     }
 
     private static <T> ApiResponse<T> ok(String msg, T data) {
