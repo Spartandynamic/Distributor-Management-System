@@ -242,12 +242,12 @@ class BillingRulesIT {
 
         var up = web(() -> portalOrders.uploadBillPhoto(o.id(), photo).getData());
         assertTrue(up.hasBillPhoto()); assertEquals("PENDING", up.status()); assertNotNull(up.billPhotoBy());
-        stock(10, 10, 50);
+        stock(40, 10, 50);
 
         var billed = web(() -> portalOrders.bill(o.id(), new PortalOrderService.BillRequest(s.getId(), null,
                 List.of(new PortalOrderService.BillLine(o.items().get(0).id(), p.getId(), 6)))).getData());
         assertEquals("BILLED", billed.status()); assertTrue(billed.hasBillPhoto());
-        stock(10, 10, 44);
+        stock(40, 10, 44);
         assertArrayEquals(jpg, web(() -> portalOrders.billPhoto(o.id())).bytes());
 
         as("distributor", "DISTRIBUTOR");                             // another DP
