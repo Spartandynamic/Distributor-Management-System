@@ -2494,7 +2494,7 @@ function renderSoOrders(){
             <td class="text-end">${o.billedAmount != null ? formatCurrency(o.billedAmount) : "—"}</td>
             <td><span class="badge ${SO_STATUS_BADGE[o.status] || "bg-secondary"}">${escapeHtml(o.status)}</span>
                 ${o.dpNote ? `<div class="small text-muted">${escapeHtml(o.dpNote)}</div>` : ""}</td>
-            <td class="text-end text-nowrap">${action}</td>
+            <td class="text-end"><div class="d-flex flex-wrap justify-content-end" style="min-width:190px;row-gap:4px">${action}</div></td>
         </tr>`;
     }).join("") || `<tr><td colspan="10" class="text-center text-muted py-4">No SO orders here.</td></tr>`;
 
