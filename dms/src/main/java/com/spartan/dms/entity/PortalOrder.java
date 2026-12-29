@@ -110,6 +110,22 @@ public class PortalOrder extends BaseEntity {
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
+    // Bill photo (proof): DP DMS la bill podaama kai bill pottaa andha bill oda photo.
+    @Column(name = "bill_photo_path", length = 255)
+    private String billPhotoPath;
+
+    @Column(name = "bill_photo_name", length = 150)
+    private String billPhotoName;
+
+    @Column(name = "bill_photo_type", length = 50)
+    private String billPhotoType;
+
+    @Column(name = "bill_photo_by", length = 100)
+    private String billPhotoBy;
+
+    @Column(name = "bill_photo_at")
+    private LocalDateTime billPhotoAt;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")
     @Builder.Default

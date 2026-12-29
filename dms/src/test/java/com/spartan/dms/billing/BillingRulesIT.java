@@ -226,6 +226,35 @@ class BillingRulesIT {
                 List.of(new PortalOrderService.BillLine(o.items().get(0).id(), p.getId(), 10)))).getData().invoiceId()));
     }
 
+    /** Kai bill photo: upload mattum pannaa stock maaraadhu; photo la irukkura qty ku bill podanum. */
+    @Test
+    void billPhotoIsProofAndTheBillFollowsTheCheckedQuantity() {
+        bill(req(CO, 60, null)); bill(req(SSDP, 50, null));
+        Shop s = newShop();
+        var o = web(() -> portalOrders.receiveFromPortal(new PortalOrderService.PortalOrderPush("ph" + System.nanoTime(), dp.getId(), null, "s",
+                s.getShopName(), null, s.getMobileNumber(), null, "SO1", "SO", null, today(), null, null,
+                List.of(new PortalOrderService.PushItem(p.getId(), null, p.getProductName(), 10, bd("115.50"))))).getData());
+        assertFalse(o.hasBillPhoto());
+        byte[] jpg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3};
+        var photo = new org.springframework.mock.web.MockMultipartFile("file", "bill \"1\".jpg", "image/jpeg", jpg);
+        var fake = new org.springframework.mock.web.MockMultipartFile("file", "x.jpg", "image/jpeg", "<html>".getBytes());
+        assertThrows(com.spartan.dms.exception.FileStorageException.class, () -> web(() -> portalOrders.uploadBillPhoto(o.id(), fake)));
+
+        var up = web(() -> portalOrders.uploadBillPhoto(o.id(), photo).getData());
+        assertTrue(up.hasBillPhoto()); assertEquals("PENDING", up.status()); assertNotNull(up.billPhotoBy());
+        stock(10, 10, 50);
+
+        var billed = web(() -> portalOrders.bill(o.id(), new PortalOrderService.BillRequest(s.getId(), null,
+                List.of(new PortalOrderService.BillLine(o.items().get(0).id(), p.getId(), 6)))).getData());
+        assertEquals("BILLED", billed.status()); assertTrue(billed.hasBillPhoto());
+        stock(10, 10, 44);
+        assertArrayEquals(jpg, web(() -> portalOrders.billPhoto(o.id())).bytes());
+
+        as("distributor", "DISTRIBUTOR");                             // another DP
+        assertThrows(com.spartan.dms.exception.ForbiddenException.class, () -> web(() -> portalOrders.billPhoto(o.id())));
+        assertThrows(com.spartan.dms.exception.ForbiddenException.class, () -> web(() -> portalOrders.uploadBillPhoto(o.id(), photo)));
+    }
+
     @Test
     void wrongBillsAreRefused() {
         InvoiceRequest none = req(CO, 1, null); none.setItems(null); none.setTotalAmount(bd("99999"));
