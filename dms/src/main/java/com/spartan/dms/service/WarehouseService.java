@@ -27,6 +27,7 @@ public class WarehouseService {
     private final com.spartan.dms.repository.ProductSuperStockistPriceRepository productSuperStockistPriceRepository;
     private final SecurityUtils securityUtils;
     private final com.spartan.dms.repository.SuperStockistRepository superStockistRepository;
+    private final com.spartan.dms.repository.DistributorRepository distributorRepository;
     private final ProductLedgerService productLedgerService;
     private final AuditLogService auditLogService;
 
@@ -125,6 +126,47 @@ public class WarehouseService {
                 .message("Warehouse stock")
                 .data(rows.stream().map(this::toResponse).collect(Collectors.toList()))
                 .build();
+    }
+
+    /**
+     * Every active product with the quantity the calling distributor's OWN
+     * Super Stockist has on hand (0 when none). Quantities only: the Super
+     * Stockist's purchase rate is never sent to a distributor.
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ApiResponse<List<WarehouseResponse>> getMySuperStockistStock() {
+
+        if (!securityUtils.isDistributor()) {
+            throw new com.spartan.dms.exception.ForbiddenException("Only a distributor can view this");
+        }
+        var distributor = distributorRepository.findById(securityUtils.getScopedDistributorId())
+                .orElseThrow(() -> new com.spartan.dms.exception.ResourceNotFoundException("Distributor not found"));
+        var superStockist = distributor.getSuperStockist();
+        if (superStockist == null) {
+            return ApiResponse.<List<WarehouseResponse>>builder()
+                    .success(true).message("No Super Stockist assigned").data(List.of()).build();
+        }
+
+        java.util.Map<Long, Integer> onHand = warehouseRepository.findBySuperStockistId(superStockist.getId()).stream()
+                .filter(w -> w.getProduct() != null)
+                .collect(Collectors.toMap(w -> w.getProduct().getId(),
+                        w -> w.getQuantity() == null ? 0 : w.getQuantity(), Integer::sum));
+
+        List<WarehouseResponse> rows = productRepository.findAll().stream()
+                .filter(p -> !Boolean.FALSE.equals(p.getActive()))
+                .map(p -> WarehouseResponse.builder()
+                        .ownerType(com.spartan.dms.enums.OwnerType.SUPER_STOCKIST.name())
+                        .superStockistId(superStockist.getId())
+                        .superStockistName(superStockist.getSuperStockistName())
+                        .productId(p.getId())
+                        .productName(p.getProductName())
+                        .productCode(p.getProductCode())
+                        .quantity(Math.max(0, onHand.getOrDefault(p.getId(), 0)))
+                        .build())
+                .collect(Collectors.toList());
+
+        return ApiResponse.<List<WarehouseResponse>>builder()
+                .success(true).message("Super Stockist stock").data(rows).build();
     }
 
     public ApiResponse<List<WarehouseResponse>> getSuperStockistWarehouse(Long superStockistId) {

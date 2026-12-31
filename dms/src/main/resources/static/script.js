@@ -1377,16 +1377,23 @@ async function getProductOptions(){
     return PRODUCT_OPTIONS_CACHE;
 }
 
-async function openCreateStockRequestModal(){
-    const products = await getProductOptions();
-    const options = products.map(p => `<option value="${p.id}">${escapeHtml(p.productName)} (${escapeHtml(p.productCode||"")})</option>`).join("");
+// What this DP's own Super Stockist has on hand: in-stock products first, then by name.
+async function fetchMySsStock(){
+    const rows = unwrap(await apiRequest(ENDPOINTS.warehouse + "/my-super-stockist"), []);
+    return rows.sort((a, b) => (b.quantity > 0) - (a.quantity > 0) || String(a.productName).localeCompare(String(b.productName)));
+}
+
+// ssStock (DP only): rows of fetchMySsStock(), so the DP sees the Super Stockist's stock while ordering.
+async function openCreateStockRequestModal(ssStock, presetProductId){
+    const products = ssStock ? ssStock.map(r => ({ id:r.productId, productName:r.productName, productCode:r.productCode, ssQty:r.quantity })) : await getProductOptions();
+    const options = products.map(p => `<option value="${p.id}" ${p.id === presetProductId ? "selected" : ""}>${escapeHtml(p.productName)} ${ssStock ? (p.ssQty > 0 ? `- ${p.ssQty} in stock` : "- Out of stock") : `(${escapeHtml(p.productCode||"")})`}</option>`).join("");
     const modalHtml = `
         <div class="modal fade" id="createReqModal" tabindex="-1">
             <div class="modal-dialog"><div class="modal-content">
                 <div class="modal-header"><h5 class="modal-title">Request Stock</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
                 <div class="modal-body">
                     <div class="mb-2"><label class="form-label">Product</label><select class="form-select" id="createReqProduct">${options}</select></div>
-                    <div class="mb-2"><label class="form-label">Quantity</label><input type="number" class="form-control" id="createReqQty" min="1" value="1"></div>
+                    <div class="mb-2"><label class="form-label">Quantity</label><input type="number" class="form-control" id="createReqQty" min="1" value="1"><div class="small mt-1" id="createReqSsStock"></div></div>
                     <div class="mb-2"><label class="form-label">Remarks</label><textarea class="form-control" id="createReqRemarks" rows="2"></textarea></div>
                 </div>
                 <div class="modal-footer">
@@ -1402,6 +1409,19 @@ async function openCreateStockRequestModal(){
     document.body.appendChild(host);
     const modalEl = document.getElementById("createReqModal");
     const modal = new bootstrap.Modal(modalEl);
+    if (ssStock){
+        const showSsQty = () => {
+            const row = ssStock.find(r => String(r.productId) === document.getElementById("createReqProduct").value);
+            const box = document.getElementById("createReqSsStock");
+            if (!row){ box.textContent = ""; return; }
+            const over = Number(document.getElementById("createReqQty").value) > row.quantity;
+            box.className = "small mt-1 fw-600 " + (over ? "text-danger" : "text-success");
+            box.textContent = `${row.superStockistName} has ${row.quantity} in stock.` + (over ? " Your quantity is more than that, so it may be delayed or reduced." : "");
+        };
+        document.getElementById("createReqProduct").addEventListener("change", showSsQty);
+        document.getElementById("createReqQty").addEventListener("input", showSsQty);
+        showSsQty();
+    }
     document.getElementById("confirmCreateReqBtn").addEventListener("click", async () => {
         const productId = document.getElementById("createReqProduct").value;
         const requestedQuantity = Number(document.getElementById("createReqQty").value);
@@ -1422,8 +1442,26 @@ async function openCreateStockRequestModal(){
     modal.show();
 }
 
-document.getElementById("addSsRequestBtn")?.addEventListener("click", openCreateStockRequestModal);
-document.getElementById("addDistRequestBtn")?.addEventListener("click", openCreateStockRequestModal);
+async function openDistStockRequestModal(presetProductId){
+    showSpinner();
+    let rows;
+    try{
+        rows = await fetchMySsStock();           // always fresh: other DPs draw from the same stock
+    }catch(err){
+        showApiError(err, "Could not load your Super Stockist's stock");
+        return;
+    }finally{
+        hideSpinner();
+    }
+    if (!rows.length){
+        showToast("No Super Stockist", "No Super Stockist is assigned to you yet. Ask Admin to assign one.", "error");
+        return;
+    }
+    openCreateStockRequestModal(rows, presetProductId);
+}
+
+document.getElementById("addSsRequestBtn")?.addEventListener("click", () => openCreateStockRequestModal());
+document.getElementById("addDistRequestBtn")?.addEventListener("click", () => openDistStockRequestModal());
 
 /* ---- Super Stockist: Distributor Stock Requests (SS approves/rejects/fulfills) ---- */
 async function loadAndRenderSsDistReq(){
@@ -1469,11 +1507,28 @@ async function loadAndRenderAdminReq(){
 document.getElementById("adminReqStatusFilter")?.addEventListener("change", loadAndRenderAdminReq);
 
 /* ---- Distributor: Stock Requests (their own, to their Super Stockist) ---- */
+let DIST_SS_STOCK = [];
+function renderDistSsStock(){
+    const q = document.getElementById("distSsStockSearch").value.trim().toLowerCase();
+    const rows = DIST_SS_STOCK.filter(r => !q || String(r.productName).toLowerCase().includes(q));
+    const body = document.getElementById("distSsStockBody");
+    document.getElementById("distSsStockTitle").textContent = DIST_SS_STOCK.length ? `Stock at ${DIST_SS_STOCK[0].superStockistName}` : "Super Stockist stock";
+    body.innerHTML = rows.map(r => `<tr>
+        <td class="fw-600">${escapeHtml(r.productName)}</td>
+        <td>${r.quantity > 0 ? `<span class="badge bg-success">${r.quantity}</span>` : `<span class="badge bg-secondary">Out of stock</span>`}</td>
+        <td class="text-end"><button class="btn btn-sm btn-outline-primary" data-ss-stock-req="${r.productId}">Request</button></td></tr>`).join("")
+        || `<tr><td colspan="3" class="text-center text-muted py-4">${DIST_SS_STOCK.length ? "No matching product." : "No Super Stockist is assigned to you yet."}</td></tr>`;
+    body.querySelectorAll("[data-ss-stock-req]").forEach(b => b.addEventListener("click", () => openDistStockRequestModal(Number(b.dataset.ssStockReq))));
+}
+document.getElementById("distSsStockSearch")?.addEventListener("input", renderDistSsStock);
+
 async function loadAndRenderDistReq(){
     showSpinner();
     try{
         const rows = await fetchProductRequests({});
         renderProductRequestRows("distReqTableBody", rows, null, { cancel:true });
+        DIST_SS_STOCK = await fetchMySsStock();
+        renderDistSsStock();
     }catch(err){
         showApiError(err, "Could not load requests");
     }finally{
