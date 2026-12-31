@@ -40,6 +40,7 @@ class BillingRulesIT {
     @Autowired TransactionTemplate tx;
     @Autowired WarehouseService warehouse;
     @Autowired InvoiceRepository invoiceRows;
+    @Autowired UserRepository users;
     @Autowired StockMovementRepository movements;
     @Autowired com.spartan.dms.config.InvoiceCounterInitializer numbering;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -291,6 +292,24 @@ class BillingRulesIT {
     void count(int qty, int before) {
         web(() -> warehouse.saveSuperStockistStockCount(ss.getId(), new StockCountRequest(
                 List.of(new StockCountRequest.Line(p.getId(), qty, before)))));
+    }
+
+    /** While ordering, a DP sees what their own Super Stockist has: quantity only, never the SS rate. */
+    @Test
+    void dpSeesOwnSuperStockistsStock() {
+        bill(req(CO, 50, null)); bill(req(SSDP, 12, 13));
+        Product none = newProduct();
+        Long login = web(() -> users.findByUsername("distributor").orElseThrow().getDistributor().getId());
+        Distributor me = dps.findById(login).orElseThrow();
+        me.setSuperStockist(ss); dps.save(me);
+        as("distributor", "DISTRIBUTOR");
+        Map<Long, WarehouseResponse> seen = new HashMap<>();
+        web(() -> warehouse.getMySuperStockistStock().getData()).forEach(r -> seen.put(r.getProductId(), r));
+        assertEquals(37, seen.get(p.getId()).getQuantity());
+        assertEquals(0, seen.get(none.getId()).getQuantity());
+        assertNull(seen.get(p.getId()).getUnitPrice());
+        as("superstockist", "SUPER_STOCKIST");
+        assertThrows(com.spartan.dms.exception.ForbiddenException.class, () -> web(() -> warehouse.getMySuperStockistStock()));
     }
 
     @Test

@@ -25,6 +25,13 @@ public class WarehouseController {
         return ResponseEntity.ok(warehouseService.getMyWarehouse());
     }
 
+    // What the caller's own Super Stockist can supply, shown while a DP raises a stock request.
+    @PreAuthorize("hasRole('DISTRIBUTOR')")
+    @GetMapping("/my-super-stockist")
+    public ResponseEntity<ApiResponse<List<WarehouseResponse>>> getMySuperStockistStock() {
+        return ResponseEntity.ok(warehouseService.getMySuperStockistStock());
+    }
+
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/company")
     public ResponseEntity<ApiResponse<List<WarehouseResponse>>> getCompanyStock() {
